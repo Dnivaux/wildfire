@@ -1,0 +1,10 @@
+[package]
+name = "firewatch-core"
+version = "0.1.0"
+edition = "2021"
+description = "Moteur de calcul : indice forêt-météo (FWI), combustibles, propagation du feu, ensembles"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rayon = "1"

@@ -1,0 +1,8 @@
+node_modules
+dist
+target
+public/mock
+*.log
+.cache
+models/*.onnx
+data/spectral/*.u8

@@ -1,0 +1,54 @@
+{
+ "grid": {
+  "lon_min": 2.3,
+  "lat_max": 48.520035932447,
+  "nx": 385,
+  "ny": 334,
+  "dlon": 0.0013522313473617383,
+  "dlat": 0.0008983111749910168,
+  "cell_m": 100.0,
+  "domain": [
+   2.3,
+   2.82,
+   48.22,
+   48.52
+  ]
+ },
+ "ranges": {
+  "ndvi": [
+   -0.2,
+   1.0
+  ],
+  "ndmi": [
+   -0.5,
+   0.8
+  ],
+  "dnbr": [
+   -0.5,
+   1.5
+  ]
+ },
+ "encoding": "0 = invalide ; valeur = lo + (octet-1)/253*(hi-lo) ; burnt : 0 invalide, 1 non brûlé, 2 brûlé",
+ "threshold_dnbr": 0.27,
+ "pre": {
+  "scene": "S2C_31UDP_20260708_0_L2A",
+  "datetime": "2026-07-08T10:57:42.743000Z",
+  "cloud_cover": 0.002031
+ },
+ "mid": {
+  "valid_fraction": 0.9745858931487674,
+  "burnt_ha": 1868.0,
+  "scene": "S2B_31UDP_20260713_0_L2A",
+  "datetime": "2026-07-13T10:57:42.336000Z",
+  "cloud_cover": 4.61532
+ },
+ "post": {
+  "valid_fraction": 0.9964927288280582,
+  "burnt_ha": 2407.0,
+  "scene": "S2A_31UDP_20260720_0_L2A",
+  "datetime": "2026-07-20T10:58:00.189000Z",
+  "cloud_cover": 0.405596
+ },
+ "provider": "Copernicus Sentinel-2 L2A (ESA), via Earth Search (Element 84, AWS)",
+ "limits": "résolution moyennée à 100 m ; dNBR à seuil fixe ; zones nuageuses ou fumeuses invalidées ; NDMI corrélé (non mesure) à l'humidité du combustible"
+}

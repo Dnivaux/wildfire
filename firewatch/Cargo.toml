@@ -1,0 +1,16 @@
+[workspace]
+members = ["crates/core", "crates/data", "crates/vision", "crates/remote", "src-tauri"]
+resolver = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+# le moteur de calcul reste rapide même en dev
+[profile.dev.package.firewatch-core]
+opt-level = 3
+
+# les dépendances (tract, image…) restent rapides en mode développement : l'inférence YOLO ne doit pas durer des secondes
+[profile.dev.package."*"]
+opt-level = 2

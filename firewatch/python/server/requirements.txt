@@ -1,0 +1,8 @@
+fastapi>=0.110
+uvicorn>=0.27
+pydantic>=2
+numpy
+pillow
+# modèles (sur le PC serveur avec GPU CUDA) :
+#   SAM 3 / 3.1 : git clone https://github.com/facebookresearch/sam3 && pip install -e sam3   (Python 3.12+, PyTorch 2.7+, CUDA 12.6+)
+#   YOLO        : pip install ultralytics

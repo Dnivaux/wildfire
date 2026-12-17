@@ -1,0 +1,20 @@
+[package]
+name = "firewatch-app"
+version = "0.1.0"
+edition = "2021"
+description = "Fontainebleau FireWatch : analyse des incendies de juillet 2026 (météo ERA5, indice FWI, propagation, ensembles)"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+firewatch-data = { path = "../crates/data" }
+firewatch-core = { path = "../crates/core" }
+firewatch-vision = { path = "../crates/vision" }
+firewatch-remote = { path = "../crates/remote" }
+base64 = "0.22"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync"] }
