@@ -1,0 +1,187 @@
+{
+ "method": "couleur flamme et scintillement 1,5-12 Hz, fenêtres de 2,4 s, seuil 0,3 % des pixels",
+ "clips": [
+  {
+   "dataset": "VisiFire (caméra fixe)",
+   "video": "forest1.mp4",
+   "truth": "feu",
+   "fps": 15.0,
+   "windows": 5,
+   "flame_window_rate": 1.0,
+   "flame_frac_median": 0.02386642156862745,
+   "flame_frac_max": 0.025168504901960785
+  },
+  {
+   "dataset": "VisiFire (caméra fixe)",
+   "video": "forest2.mp4",
+   "truth": "feu",
+   "fps": 15.0,
+   "windows": 6,
+   "flame_window_rate": 1.0,
+   "flame_frac_median": 0.021691176470588235,
+   "flame_frac_max": 0.022916666666666665
+  },
+  {
+   "dataset": "VisiFire (caméra fixe)",
+   "video": "forest3.mp4",
+   "truth": "feu",
+   "fps": 15.0,
+   "windows": 7,
+   "flame_window_rate": 1.0,
+   "flame_frac_median": 0.019194240196078433,
+   "flame_frac_max": 0.06845894607843138
+  },
+  {
+   "dataset": "VisiFire (caméra fixe)",
+   "video": "forest4.mp4",
+   "truth": "feu",
+   "fps": 15.0,
+   "windows": 6,
+   "flame_window_rate": 1.0,
+   "flame_frac_median": 0.015548406862745098,
+   "flame_frac_max": 0.019316789215686275
+  },
+  {
+   "dataset": "VisiFire (caméra fixe)",
+   "video": "forest5.mp4",
+   "truth": "feu",
+   "fps": 15.0,
+   "windows": 6,
+   "flame_window_rate": 1.0,
+   "flame_frac_median": 0.007896752450980392,
+   "flame_frac_max": 0.008440563725490196
+  },
+  {
+   "dataset": "VisiFire (caméra fixe)",
+   "video": "ForestFire1.mp4",
+   "truth": "feu",
+   "fps": 15.0,
+   "windows": 6,
+   "flame_window_rate": 1.0,
+   "flame_frac_median": 0.019163602941176472,
+   "flame_frac_max": 0.023544730392156862
+  },
+  {
+   "dataset": "VisiFire (caméra fixe)",
+   "video": "controlled1.mp4",
+   "truth": "feu",
+   "fps": 15.0,
+   "windows": 7,
+   "flame_window_rate": 1.0,
+   "flame_frac_median": 0.008838848039215686,
+   "flame_frac_max": 0.011979166666666667
+  },
+  {
+   "dataset": "VisiFire (caméra fixe)",
+   "video": "controlled2.mp4",
+   "truth": "feu",
+   "fps": 15.0,
+   "windows": 6,
+   "flame_window_rate": 1.0,
+   "flame_frac_median": 0.04694393382352941,
+   "flame_frac_max": 0.05124080882352941
+  },
+  {
+   "dataset": "VisiFire (caméra fixe)",
+   "video": "controlled3.mp4",
+   "truth": "feu",
+   "fps": 15.0,
+   "windows": 5,
+   "flame_window_rate": 1.0,
+   "flame_frac_median": 0.038373161764705885,
+   "flame_frac_max": 0.04266237745098039
+  },
+  {
+   "dataset": "VisiFire (caméra fixe)",
+   "video": "fire1.mp4",
+   "truth": "feu",
+   "fps": 15.0,
+   "windows": 19,
+   "flame_window_rate": 0.6842105263157895,
+   "flame_frac_median": 0.007473958333333333,
+   "flame_frac_max": 0.014713541666666666
+  },
+  {
+   "dataset": "VisiFire (caméra fixe)",
+   "video": "fBackYardFire.mp4",
+   "truth": "feu",
+   "fps": 10.0,
+   "windows": 50,
+   "flame_window_rate": 1.0,
+   "flame_frac_median": 0.039251302083333335,
+   "flame_frac_max": 0.06489583333333333
+  },
+  {
+   "dataset": "VisiFire (caméra fixe)",
+   "video": "CarLights1.mp4",
+   "truth": "sans feu",
+   "fps": 10.0,
+   "windows": 6,
+   "flame_window_rate": 0.5,
+   "flame_frac_median": 0.0031445312499999998,
+   "flame_frac_max": 0.004635416666666667
+  },
+  {
+   "dataset": "VisiFire (caméra fixe)",
+   "video": "CarLights2.mp4",
+   "truth": "sans feu",
+   "fps": 10.0,
+   "windows": 6,
+   "flame_window_rate": 1.0,
+   "flame_frac_median": 0.004270833333333333,
+   "flame_frac_max": 0.0087109375
+  },
+  {
+   "dataset": "VisiFire (caméra fixe)",
+   "video": "Car_Counting.mp4",
+   "truth": "sans feu",
+   "fps": 15.0,
+   "windows": 12,
+   "flame_window_rate": 0.08333333333333333,
+   "flame_frac_median": 1.3020833333333334e-05,
+   "flame_frac_max": 0.005403645833333333
+  },
+  {
+   "dataset": "FLAME 2 (drone en mouvement)",
+   "video": "rgb6.mp4",
+   "truth": "feu",
+   "fps": 29.97002997002997,
+   "windows": 28,
+   "flame_window_rate": 0.6071428571428571,
+   "flame_frac_median": 0.00421875,
+   "flame_frac_max": 0.01892361111111111
+  },
+  {
+   "dataset": "FLAME 2 (drone en mouvement)",
+   "video": "rgb2.mp4",
+   "truth": "sans feu",
+   "fps": 29.97002997002997,
+   "windows": 28,
+   "flame_window_rate": 0.32142857142857145,
+   "flame_frac_median": 0.0,
+   "flame_frac_max": 0.09175347222222222
+  }
+ ],
+ "summary": {
+  "FLAME 2 (drone en mouvement)": {
+   "feu": {
+    "clips": 1,
+    "mean_flame_window_rate": 0.6071428571428571
+   },
+   "sans feu": {
+    "clips": 1,
+    "mean_flame_window_rate": 0.32142857142857145
+   }
+  },
+  "VisiFire (caméra fixe)": {
+   "feu": {
+    "clips": 11,
+    "mean_flame_window_rate": 0.9712918660287081
+   },
+   "sans feu": {
+    "clips": 3,
+    "mean_flame_window_rate": 0.5277777777777778
+   }
+  }
+ }
+}

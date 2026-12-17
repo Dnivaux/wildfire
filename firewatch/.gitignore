@@ -6,3 +6,11 @@ public/mock
 .cache
 models/*.onnx
 data/spectral/*.u8
+# environnement SAM 3.1 et dépôt tiers (installés localement, voir README)
+.venv-sam3
+third_party
+# données téléchargées (scripts python/test_data.py et python/vegetation_lidar.py)
+data/test
+data/lidar
+results/**/chm.tif
+__pycache__

@@ -11,7 +11,7 @@ L'application de bureau (Rust / Tauri) l'appelle en HTTP. Aucun modèle n'est em
 Sécurité : sans jeton, le serveur refuse d'écouter hors de 127.0.0.1. Sur un réseau, préférez un tunnel SSH
 (`ssh -L 8765:localhost:8765 serveur`) ou un VPN (Tailscale) à une exposition directe.
 
-Routes : GET /health · POST /v1/segment/image · POST /v1/segment/video (+ GET /v1/jobs/{id}) · POST /v1/detect/yolo
+Routes : GET /health · POST /v1/segment/image · POST /v1/segment/video (+ GET /v1/jobs/{id}) · POST /v1/vegetation · POST /v1/detect/yolo
 """
 import argparse, base64, io, os, shutil, sys, tempfile, threading, time, uuid
 from pathlib import Path
@@ -90,66 +90,37 @@ class MockBackend:
 
 
 class Sam3Backend:
-    """SAM 3 (image) et SAM 3.1 « Object Multiplex » (vidéo), API du dépôt officiel facebookresearch/sam3."""
-    name = "sam3"
+    """SAM 3.1 « Object Multiplex » (dépôt officiel facebookresearch/sam3, poids facebook/sam3.1) via python/sam31.py.
+    Les images isolées passent par le même modèle (vidéo d'une image) : un seul téléchargement de poids."""
+    name = "sam3.1"
 
     def __init__(self):
-        import torch  # noqa: F401
-        from sam3.model_builder import build_sam3_image_model
-        from sam3.model.sam3_image_processor import Sam3Processor
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import torch
+        from sam31 import Sam31
         self._torch = torch
-        self.processor = Sam3Processor(build_sam3_image_model())
-        self.video = None
-        try:
-            from sam3.model_builder import build_sam3_multiplex_video_predictor
-            self._build_video = build_sam3_multiplex_video_predictor
-        except Exception:  # noqa: BLE001
-            self._build_video = None
-        self._lock = threading.Lock()  # un seul calcul GPU à la fois
+        self.model = Sam31(prob_thresh=0.3)
 
     def info(self) -> Dict[str, Any]:
-        return {"sam3_image": True, "sam3_1_video": self._build_video is not None, "device": "cuda" if self._torch.cuda.is_available() else "cpu"}
+        t = self._torch
+        return {"sam3_image": True, "sam3_1_video": True, "device": "cuda" if t.cuda.is_available() else "cpu"}
 
     def segment_image(self, img: Image.Image, prompts: List[str], limit: int, scale: float) -> List[Dict[str, Any]]:
         out = []
-        with self._lock:
-            state = self.processor.set_image(img)
-            for p in prompts:
-                r = self.processor.set_text_prompt(state=state, prompt=p)
-                masks = r["masks"].detach().cpu().numpy()
-                if masks.ndim == 4 and masks.shape[1] == 1:
-                    masks = masks[:, 0]
-                boxes = r["boxes"].detach().cpu().numpy()
-                scores = r["scores"].detach().cpu().numpy()
-                order = np.argsort(-scores)[:limit]
-                out.append({"prompt": p, "objects": [obj(p, i, scores[i], masks[i] > 0, scale, [float(v) for v in boxes[i]]) for i in order]})
+        for p in prompts:
+            objs = sorted(self.model.segment_image(img, p), key=lambda o: -o["score"])[:limit]
+            out.append({"prompt": p, "objects": [obj(p, o["obj_id"], o["score"], o["mask"], scale) for o in objs]})
         return out
 
     def segment_video(self, frames: List[Path], prompts: List[str], scale: float, progress) -> List[List[Dict[str, Any]]]:
-        if self._build_video is None:
-            raise RuntimeError("SAM 3.1 (multiplex) absent : mettez à jour le dépôt sam3 (git pull) puis réinstallez")
-        with self._lock:
-            if self.video is None:
-                self.video = self._build_video()
-            folder = str(frames[0].parent)
-            per_frame: List[List[Dict[str, Any]]] = [[] for _ in frames]
-            for pi, p in enumerate(prompts):  # une session par prompt texte
-                sid = self.video.handle_request(request=dict(type="start_session", resource_path=folder))["session_id"]
-                self.video.handle_request(request=dict(type="add_prompt", session_id=sid, frame_index=0, text=p))
-                for r in self.video.handle_stream_request(request=dict(type="propagate_in_video", session_id=sid)):
-                    fi, o = int(r["frame_index"]), r["outputs"]
-                    ids, masks = o["out_obj_ids"].tolist(), o["out_binary_masks"]
-                    probs = o.get("out_probs")
-                    for j, oid in enumerate(ids):
-                        m = np.asarray(masks[j]).astype(bool)
-                        if m.any() and fi < len(per_frame):
-                            per_frame[fi].append(obj(p, oid, float(probs[j]) if probs is not None else 1.0, m, scale))
-                    progress((pi + (fi + 1) / len(frames)) / len(prompts))
-                try:
-                    self.video.handle_request(request=dict(type="close_session", session_id=sid))
-                except Exception:  # noqa: BLE001
-                    pass
-            return per_frame
+        folder = frames[0].parent
+        per_frame: List[List[Dict[str, Any]]] = [[] for _ in frames]
+        for pi, p in enumerate(prompts):  # une session par invite texte
+            res = self.model.track(folder, p, progress=lambda f, pi=pi: progress((pi + f) / len(prompts)), n_frames=len(frames))
+            for fi, objs in res.items():
+                if fi < len(per_frame):
+                    per_frame[fi].extend(obj(p, o["obj_id"], o["score"], o["mask"], scale) for o in objs)
+        return per_frame
 
 
 # ----------------------------------------------------------------------------- API
@@ -164,6 +135,12 @@ class VideoReq(BaseModel):
     frames_b64: List[str]
     times_s: Optional[List[float]] = None
     prompts: List[str] = Field(default_factory=lambda: ["fire", "smoke", "forest"])
+    mask_scale: float = 0.35
+
+
+class VegReq(BaseModel):
+    frames_b64: List[str]
+    times_s: Optional[List[float]] = None
     mask_scale: float = 0.35
 
 
@@ -193,7 +170,7 @@ def create_app(backend, token: Optional[str], yolo_path: Optional[str]) -> FastA
         except Exception:  # noqa: BLE001
             cuda, gpu = False, None
         return {"ok": True, "service": "firewatch-server", "version": VERSION, "backend": backend.name, "cuda": cuda, "gpu": gpu,
-                "auth": bool(token), "models": {**backend.info(), "yolo": yolo_path}}
+                "auth": bool(token), "models": {**backend.info(), "vegetation": True, "yolo": yolo_path}}
 
     @app.post("/v1/segment/image", dependencies=[Depends(auth)])
     def segment_image(r: ImageReq):
@@ -241,6 +218,33 @@ def create_app(backend, token: Optional[str], yolo_path: Optional[str]) -> FastA
             raise HTTPException(404, "tâche inconnue")
         return {k: v for k, v in j.items() if k != "result" or j["status"] == "done"}
 
+    veg = {"model": None}
+
+    @app.post("/v1/vegetation", dependencies=[Depends(auth)])
+    def vegetation(r: VegReq):
+        """Forêt et végétation par image : segmentation de scène ADE20K (python/vegetation_seg.py)."""
+        if not r.frames_b64:
+            raise HTTPException(400, "aucune image")
+        t0 = time.time()
+        imgs = [decode_image(b) for b in r.frames_b64]
+        if backend.name == "mock":
+            res = []
+            for im in imgs:
+                m = MockBackend._ellipse(im.height, im.width, 0.5, 0.8, 0.5, 0.25)
+                res.append({"fractions": {"tree": float(m.mean()), "grass": 0.0, "plant": 0.0, "field": 0.0, "vegetation": float(m.mean())},
+                            "mask": m, "confidence": 0.5, "top_classes": [{"name": "tree (factice)", "frac": float(m.mean())}]})
+        else:
+            if veg["model"] is None:
+                sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+                from vegetation_seg import VegetationSeg
+                veg["model"] = VegetationSeg()
+            res = veg["model"].analyze_many(imgs)
+        times = r.times_s or list(range(len(imgs)))
+        frames = [{"index": i, "t": times[i], "fractions": x["fractions"], "confidence": x["confidence"], "top_classes": x["top_classes"],
+                   "mask_png_b64": mask_to_png_b64(x["mask"], r.mask_scale)} for i, x in enumerate(res)]
+        return {"width": imgs[0].width, "height": imgs[0].height, "model": "UperNet ConvNeXt-S, ADE20K" if backend.name != "mock" else "mock",
+                "frames": frames, "elapsed_ms": (time.time() - t0) * 1e3}
+
     @app.post("/v1/detect/yolo", dependencies=[Depends(auth)])
     def detect_yolo(r: YoloReq):
         if not yolo_path:
@@ -261,7 +265,7 @@ def create_app(backend, token: Optional[str], yolo_path: Optional[str]) -> FastA
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--backend", choices=["sam3", "mock"], default="sam3")
+    ap.add_argument("--backend", choices=["sam3", "mock"], default="sam3", help="sam3 = SAM 3.1 réel (GPU) ; mock = masques factices")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--yolo", help="poids YOLO (.pt ou .onnx) servis par /v1/detect/yolo (poids de confiance seulement)")
@@ -275,7 +279,7 @@ def main():
         try:
             backend = Sam3Backend()
         except Exception as e:  # noqa: BLE001
-            sys.exit(f"SAM 3 indisponible ({type(e).__name__}: {e}).\nVérifiez : accès Hugging Face à facebook/sam3 et facebook/sam3.1, `hf auth login`, GPU CUDA, `pip install -e sam3`.\n(Essai sans GPU : --backend mock)")
+            sys.exit(f"SAM 3 indisponible ({type(e).__name__}: {e}).\nVérifiez : accès Hugging Face à facebook/sam3.1, `hf auth login`, GPU CUDA, `pip install -e sam3`.\n(Essai sans GPU : --backend mock)")
     import uvicorn
     uvicorn.run(create_app(backend, token, a.yolo), host=a.host, port=a.port, log_level="info")
 

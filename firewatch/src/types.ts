@@ -70,3 +70,13 @@ export interface NationalPayload {
   departements: GeoJSON.FeatureCollection; nodes: number; res_deg: number; updated_utc: string; partial: string | null; note: string;
 }
 export interface CellSeries { node_lon: number; node_lat: number; dist_km: number; days: string[]; rows: DailyRow[] }
+
+export interface EffisProps { id: number; date: string; time: string; area_ha: number; commune: string | null; province: string | null; lon: number; lat: number; forest_pct: number; shrub_pct: number; agri_pct: number; natura2000_pct: number; doy?: number }
+export interface EffisCollection { type: "FeatureCollection"; year: number; count: number; features: GeoJSON.Feature<GeoJSON.Geometry, EffisProps>[]; source: string; fetched_utc: string }
+
+/** Forêt et végétation dans l'image (serveur : segmentation de scène ADE20K) */
+export interface VegFrame { index: number; t: number; fractions: { tree: number; grass: number; plant: number; field: number; vegetation: number }; confidence: number; top_classes: { name: string; frac: number }[]; mask_png_b64: string }
+export interface VegResp { width: number; height: number; model: string; frames: VegFrame[]; elapsed_ms: number }
+/** Structure de la végétation avant le feu (python/vegetation_lidar.py) */
+export interface LidarCompare { burnt_median: number; unburnt_median: number; effect_auc: number; n_burnt: number; n_unburnt: number }
+export interface LidarTile { tile: string; acquisition: string; points: number; cell_m: number; source: string; tile_means: Record<string, number>; burnt_vs_unburnt?: Record<string, LidarCompare>; burnt_fraction?: number; figure_png_b64?: string }

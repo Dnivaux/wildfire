@@ -1,0 +1,13 @@
+sequence,detector,false_alarm,pre_frame_fpr,post_frame_recall,delay_min
+20160604_FIRE_rm-n-mobo-c,yolo,False,0.000,0.000,
+20160604_FIRE_rm-n-mobo-c,sam3.1,False,0.000,0.805,9
+20170520_FIRE_lp-s-iqeye,yolo,False,0.000,0.000,
+20170520_FIRE_lp-s-iqeye,sam3.1,False,0.000,0.927,4
+20180504_FIRE_smer-tcs8-mobo-c,yolo,False,0.000,0.390,24
+20180504_FIRE_smer-tcs8-mobo-c,sam3.1,False,0.000,0.683,14
+20190610_FIRE_bh-w-mobo-c,yolo,True,0.875,1.000,0
+20190610_FIRE_bh-w-mobo-c,sam3.1,False,0.000,0.756,11
+20190716_FIRE_bl-s-mobo-c,yolo,False,0.000,0.000,
+20190716_FIRE_bl-s-mobo-c,sam3.1,False,0.000,0.806,7
+20200806_SpringsFire_lp-w-mobo-c,yolo,False,0.000,0.000,
+20200806_SpringsFire_lp-w-mobo-c,sam3.1,False,0.000,0.821,8

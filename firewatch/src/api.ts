@@ -1,10 +1,10 @@
-import type { CalibResponse, DetectorStatus, Detections, EnsResponse, ForecastRequest, ForecastResponse, CellSeries, Init, NationalPayload, Settings, SimRequest, SimResponse, SpectralPayload } from "./types";
+import type { LidarTile, EffisCollection, CalibResponse, DetectorStatus, Detections, EnsResponse, ForecastRequest, ForecastResponse, CellSeries, Init, NationalPayload, Settings, SimRequest, SimResponse, SpectralPayload } from "./types";
 
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 async function mock<T>(name: string): Promise<T> {
   const r = await fetch(`/mock/${name}.json`);
-  if (!r.ok) throw new Error(`maquette ${name} introuvable (lancez : fw-cli mock)`);
+  if (!r.ok || !(r.headers.get("content-type") ?? "").includes("json")) throw new Error(`mode navigateur : « ${name} » n'est disponible que dans l'application de bureau`);
   return r.json();
 }
 
@@ -86,6 +86,10 @@ export async function nationalPayload(center: string): Promise<NationalPayload> 
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<NationalPayload>("national_payload", { center });
 }
+/** Feux cartographiés par EFFIS en France pour une année (GeoJSON, une entité par feu). */
+export const vegetationLidar = () => invokeOr<{ tiles: LidarTile[] }>("vegetation_lidar", {}, "vegetation_lidar");
+export const effisFires = (year: number) => invokeOr<EffisCollection>("effis_fires", { year }, `effis_${year}`);
+
 export async function nationalCell(lon: number, lat: number, center: string): Promise<CellSeries> {
   if (!inTauri) return mock<CellSeries>("cell");
   const { invoke } = await import("@tauri-apps/api/core");

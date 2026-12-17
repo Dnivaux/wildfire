@@ -12,6 +12,16 @@ fn main() -> Result<()> {
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     let progress = Arc::new(|p: Progress| eprintln!("[{:5.1}%] {}", p.pct, p.msg));
     match cmd {
+        "effis" => {
+            // fw-cli effis <cache> <dossier maquette> <année> : feux EFFIS en France (sert aussi de maquette navigateur)
+            let out = args.get(3).cloned().unwrap_or_else(|| "./mock".into());
+            let year: i32 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(2026);
+            let c = firewatch_data::cache::Cache::new(&cache)?;
+            let v = rt.block_on(firewatch_data::effis::fires_year(&c, year, year))?;
+            eprintln!("EFFIS {year} : {} feux", v["count"]);
+            std::fs::create_dir_all(&out)?;
+            std::fs::write(format!("{out}/effis_{year}.json"), serde_json::to_vec(&v)?)?;
+        }
         "bench" | "mock" => {
             let t = Instant::now();
             let svc = rt.block_on(Service::load(&cache, progress, firewatch_data::region::Region::fontainebleau()))?;

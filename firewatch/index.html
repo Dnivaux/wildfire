@@ -3,28 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Fontainebleau FireWatch</title>
+    <title>FireWatch</title>
   </head>
   <body>
     <div id="app">
-      <header class="topbar glass" id="topbar"></header>
-      <div id="view-france" class="view" hidden></div>
-      <div id="view-map" class="view" hidden>
-        <div id="map"></div>
-        <aside class="left glass" id="left"></aside>
-        <aside class="right glass" id="right"></aside>
-        <section class="bottom glass" id="bottom"></section>
-      </div>
-      <div id="view-video" class="view" hidden></div>
+      <header class="topbar" id="topbar"></header>
+      <main class="views">
+        <section id="view-france" class="view"></section>
+        <section id="view-map" class="view mapview" hidden>
+          <aside class="side" id="left"></aside>
+          <div class="mapcell"><div id="map"></div><div class="maptools" id="maptools"></div></div>
+          <section class="bottom" id="bottom"></section>
+        </section>
+        <section id="view-video" class="view" hidden></section>
+      </main>
       <div id="tip" class="tip" hidden></div>
       <div id="modal" class="modal" hidden></div>
       <div id="splash" class="splash">
         <div class="splash-card">
           <div class="splash-logo"></div>
-          <h1>Fontainebleau FireWatch</h1>
-          <p class="sub">Incendies de juillet 2026 : météo ERA5, indice forêt-météo, propagation, ensembles</p>
+          <h1>FireWatch</h1>
+          <p class="sub">Détection de feu et de fumée, estimation de la propagation</p>
           <div class="bar"><div id="splash-bar"></div></div>
-          <p id="splash-msg" class="msg">Démarrage…</p>
+          <p id="splash-msg" class="msg">Démarrage</p>
           <p id="splash-err" class="err" hidden></p>
         </div>
       </div>

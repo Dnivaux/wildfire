@@ -7,7 +7,7 @@ interface Rows { band: [number, number]; temp: [number, number]; wind: [number, 
 export class Timeline {
   private ctx: CanvasRenderingContext2D;
   private W = 0; private H = 0;
-  private L = 52; private R = 16;
+  private L = 78; private R = 16;
   private rows!: Rows;
   private t = 0;
   private sup: SimView | null = null; private free: SimView | null = null; private ens: EnsView | null = null;
@@ -87,8 +87,8 @@ export class Timeline {
     };
     line(w.rh, 0, 100, "rgba(53,208,186,0.95)", 1.6);
     line(w.temp, 8, 40, "rgba(255,150,70,0.98)", 1.8);
-    c.textAlign = "right"; c.fillStyle = "rgba(255,150,70,0.95)"; c.fillText("T °C", L - 8, t0 + 6); c.fillText("40", L - 8, t0 + 18);
-    c.fillStyle = "rgba(53,208,186,0.95)"; c.fillText("HR %", L - 8, t1 - 22); c.fillText("0", L - 8, t1 - 8);
+    c.textAlign = "right"; c.fillStyle = "rgba(255,150,70,0.95)"; c.fillText("T 8-40 °C", L - 8, t0 + 6);
+    c.fillStyle = "rgba(53,208,186,0.95)"; c.fillText("HR 0-100 %", L - 8, t1 - 6);
 
     // --- vent : barres de vitesse + flèches de transport de la fumée
     const [w0, w1] = rows.wind, wh = w1 - w0;
@@ -96,7 +96,7 @@ export class Timeline {
       const bh = Math.min(1, w.wind_ms[h] / 10) * wh;
       c.fillStyle = "rgba(170,185,205,0.28)"; c.fillRect(this.x(h * 60), w1 - bh, pw / T - 0.4, bh);
     }
-    c.fillStyle = "#8796a6"; c.textAlign = "right"; c.fillText("Vent", L - 8, w0 + 9); c.fillText("10 m/s", L - 8, w0 + 21);
+    c.fillStyle = "#8796a6"; c.textAlign = "right"; c.fillText("Vent 0-10 m/s", L - 8, (w0 + w1) / 2);
     for (let h = 1; h < T; h += 3) {
       const x = this.x(h * 60 + 30), to = ((w.wind_dir[h] + 180) * Math.PI) / 180, y = w0 + wh * 0.42;
       c.save(); c.translate(x, y); c.rotate(to); c.beginPath(); c.moveTo(0, -6); c.lineTo(3.4, 4); c.lineTo(0, 2); c.lineTo(-3.4, 4); c.closePath();

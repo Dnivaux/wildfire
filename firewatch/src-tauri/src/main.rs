@@ -46,7 +46,8 @@ async fn detector_status(app: tauri::AppHandle, state: State<'_, AppState>) -> R
         'outer: for d in &dirs {
             let Ok(rd) = std::fs::read_dir(d) else { continue };
             let mut files: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().map_or(false, |x| x == "onnx")).collect();
-            files.sort();
+            // un détecteur Pyronear (entraîné sur des vigies françaises) passe avant le modèle de démonstration
+            files.sort_by_key(|p| (!p.file_name().map_or(false, |n| n.to_string_lossy().contains("pyronear")), p.clone()));
             for f in files {
                 if let Ok(det) = Detector::from_path(&f) {
                     let card = std::fs::read(f.with_extension("json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
@@ -179,6 +180,35 @@ async fn spectral(app: tauri::AppHandle, state: State<'_, AppState>, threshold: 
     tauri::async_runtime::spawn_blocking(move || svc.spectral(&dir, 200, threshold.clamp(0.0, 1.0)).map_err(|e| format!("{e:#}"))).await.map_err(|e| e.to_string())?
 }
 
+/// Feux cartographiés par EFFIS en France pour une année (cache disque ; hors ligne : dernier cache connu).
+#[tauri::command]
+async fn effis_fires(app: tauri::AppHandle, year: i32) -> Result<serde_json::Value, String> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("data");
+    let cache = firewatch_data::cache::Cache::new(dir).map_err(|e| e.to_string())?;
+    let now_year = firewatch_core::time::date_of_hour(firewatch_core::time::now_hour_utc()).0 as i32;
+    match firewatch_data::effis::fires_year(&cache, year, now_year).await {
+        Ok(v) => Ok(v),
+        Err(e) => firewatch_data::effis::cached(&cache, year).ok_or_else(|| format!("EFFIS injoignable et aucun cache : {e:#}")),
+    }
+}
+
+/// Structure de la végétation avant le feu (python/vegetation_lidar.py : LiDAR HD IGN et Sylva) : résumé et figure de chaque dalle.
+#[tauri::command]
+fn vegetation_lidar(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let dir = candidate_dirs(&app, "results").into_iter().find(|d| d.is_dir() && std::fs::read_dir(d).map_or(false, |mut r| r.any(|e| e.map_or(false, |e| e.file_name().to_string_lossy().starts_with("lidar_")))))
+        .ok_or("aucun résultat LiDAR : lancez python/vegetation_lidar.py")?;
+    let mut tiles = Vec::new();
+    let mut entries: Vec<_> = std::fs::read_dir(&dir).map_err(|e| e.to_string())?.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+    entries.sort();
+    for p in entries.into_iter().filter(|p| p.file_name().map_or(false, |n| n.to_string_lossy().starts_with("lidar_"))) {
+        let Ok(b) = std::fs::read(p.join("summary.json")) else { continue };
+        let mut v: serde_json::Value = serde_json::from_slice(&b).map_err(|e| e.to_string())?;
+        if let Ok(png) = std::fs::read(p.join("figure.png")) { v["figure_png_b64"] = serde_json::Value::String(B64.encode(png)); }
+        tiles.push(v);
+    }
+    Ok(serde_json::json!({ "tiles": tiles }))
+}
+
 #[tauri::command]
 fn get_settings(app: tauri::AppHandle) -> Settings {
     app.path().app_data_dir().map(|d| Settings::load(&d)).unwrap_or_default()
@@ -207,10 +237,21 @@ fn export_file(app: tauri::AppHandle, name: String, content: String) -> Result<S
 }
 
 fn main() {
+    // WebKitGTK (Linux) : avec les pilotes NVIDIA et sous Wayland, le rendu DMA-BUF laisse souvent la carte WebGL noire.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+    // Lecteur vidéo (GStreamer) : les décodeurs matériels NVIDIA produisent des images corrompues après un retour en
+    // arrière dans la vidéo ; on force le décodage logiciel (libav), suffisant pour des vidéos de test.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("GST_PLUGIN_FEATURE_RANK").is_none() {
+        std::env::set_var("GST_PLUGIN_FEATURE_RANK", "nvh264dec:0,nvh265dec:0,nvav1dec:0,nvvp9dec:0,nvh264sldec:0,nvh265sldec:0,vah264dec:0,vah265dec:0,vaav1dec:0,vavp9dec:0");
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![init, simulate, ensemble, calibrate, forecast, spectral, region_init, national_load, national_payload, national_cell, detector_status, import_model, detect, get_settings, save_settings, remote_call, export_file])
+        .invoke_handler(tauri::generate_handler![init, simulate, ensemble, calibrate, forecast, spectral, region_init, national_load, national_payload, national_cell, detector_status, import_model, detect, get_settings, save_settings, remote_call, export_file, effis_fires, vegetation_lidar])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de l'application Tauri");
 }

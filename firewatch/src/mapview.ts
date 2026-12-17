@@ -3,7 +3,11 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import type { EnsView, FireEvent, Init, SimView } from "./types";
 import { U16_NEVER, b64ToBytes, destination, el } from "./util";
 
-export type LayerKey = "relief" | "fuel" | "communes" | "roads" | "cameras" | "events" | "smoke" | "sim" | "prob";
+export type LayerKey = "relief" | "fuel" | "communes" | "roads" | "cameras" | "events" | "smoke" | "sim" | "prob" | "mtg";
+/** Météosat MTG-FCI « température du feu » (EUMETView), une image toutes les 10 min depuis le 5 août 2025 */
+const MTG_FROM = Date.UTC(2025, 7, 5);
+const MTG_TILES = (iso: string) => "https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.3.0&request=GetMap&styles=&format=image/png&transparent=true"
+  + `&layers=mtg_fd:rgb_firetemperature&crs=EPSG:3857&width=256&height=256&bbox={bbox-epsg-3857}&time=${iso}`;
 export type Basemap = "dark" | "plan" | "ortho";
 
 const IGN = (layer: string, fmt: string) =>
@@ -11,7 +15,7 @@ const IGN = (layer: string, fmt: string) =>
 
 const LAYER_IDS: Record<LayerKey, string[]> = {
   relief: ["relief-layer"], fuel: ["fuel-layer"], communes: ["communes-fill", "communes-line"], roads: ["roads", "roads-a6"],
-  cameras: ["cams-fov", "cams"], events: [], smoke: ["smoke-fill", "smoke-line"], sim: ["sim-layer"], prob: ["prob-layer"],
+  cameras: ["cams-fov", "cams"], events: [], smoke: ["smoke-fill", "smoke-line"], sim: ["sim-layer"], prob: ["prob-layer"], mtg: ["mtg-layer"],
 };
 
 /** table de couleurs de l'âge de brûlure (minutes) : front vif -> braises sombres */
@@ -53,7 +57,8 @@ export class MapView {
   resize() { this.map.resize(); }
   destroy() { this.markers.forEach((m) => m.marker.remove()); this.labels.forEach((l) => l.marker.remove()); this.map.remove(); }
   private canvases: Record<"relief" | "fuel" | "sim" | "prob" | "spectral", HTMLCanvasElement>;
-  private vis: Record<LayerKey, boolean> = { relief: true, fuel: false, communes: true, roads: true, cameras: true, events: true, smoke: true, sim: true, prob: false };
+  private vis: Record<LayerKey, boolean> = { relief: true, fuel: false, communes: true, roads: true, cameras: false, events: true, smoke: true, sim: true, prob: false, mtg: false };
+  private mtgIso = ""; private mtgWanted = "";
   private markers: { ev: FireEvent; node: HTMLElement; marker: maplibregl.Marker }[] = [];
   private labels: { node: HTMLElement; marker: maplibregl.Marker }[] = [];
   centroids = new Map<number, [number, number]>();
@@ -70,10 +75,11 @@ export class MapView {
       container,
       style: "https://tiles.openfreemap.org/styles/dark",
       bounds: [[d.lon_min + 0.03, d.lat_min + 0.03], [d.lon_max - 0.02, d.lat_max - 0.04]],
-      fitBoundsOptions: { padding: { left: 380, right: 350, top: 90, bottom: 275 } },
+      fitBoundsOptions: { padding: 24 },   // la carte n'est plus recouverte par les panneaux : marge simple
       minZoom: 8.5, maxZoom: 16.5, attributionControl: { compact: true },
     });
-    this.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+    this.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    this.map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
     this.ready = new Promise((res) => this.map.on("load", () => { this.build(); res(); }));
   }
 
@@ -101,6 +107,8 @@ export class MapView {
     rl("relief-layer", "relief", 1, this.vis.relief);
     rl("fuel-layer", "fuel", 0.78, this.vis.fuel, "nearest");
     rl("spectral-layer", "spectral", 0.92, true, "nearest");
+    m.addSource("mtg", { type: "raster", tiles: [MTG_TILES("2026-07-12T16:00:00Z")], tileSize: 256, maxzoom: 8, attribution: "EUMETSAT / MTG-FCI (EUMETView)" });
+    m.addLayer({ id: "mtg-layer", type: "raster", source: "mtg", paint: { "raster-opacity": 0.8, "raster-fade-duration": 0 }, layout: { visibility: this.vis.mtg ? "visible" : "none" } });
     rl("prob-layer", "prob", 0.95, this.vis.prob);
     rl("sim-layer", "sim", 0.96, this.vis.sim);
 
@@ -129,8 +137,8 @@ export class MapView {
       "circle-color": ["case", [">=", ["get", "dir"], 0], "#35d0ba", "#7f8fa3"], "circle-stroke-color": "rgba(0,0,0,0.7)", "circle-stroke-width": 1, "circle-opacity": 0.9 } });
 
     m.addSource("smoke", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-    m.addLayer({ id: "smoke-fill", type: "fill", source: "smoke", paint: { "fill-color": "rgba(214,220,230,0.20)" } });
-    m.addLayer({ id: "smoke-line", type: "line", source: "smoke", paint: { "line-color": "rgba(230,236,245,0.55)", "line-width": 1, "line-dasharray": [3, 2] } });
+    m.addLayer({ id: "smoke-fill", type: "fill", source: "smoke", paint: { "fill-color": "rgba(214,220,230,0.08)" } });
+    m.addLayer({ id: "smoke-line", type: "line", source: "smoke", paint: { "line-color": "rgba(230,236,245,0.35)", "line-width": 1, "line-dasharray": [3, 2] } });
 
     m.addSource("rays", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     m.addLayer({ id: "rays-fov", type: "fill", source: "rays", filter: ["==", ["get", "k"], "fov"], paint: { "fill-color": "rgba(90,169,255,0.13)", "fill-outline-color": "rgba(90,169,255,0.5)" } });
@@ -196,8 +204,21 @@ export class MapView {
     for (const k of ["plan", "ortho"] as const) this.map.setLayoutProperty(`base-${k}`, "visibility", k === b ? "visible" : "none");
   }
 
+  /** image Météosat de l'instant affiché (arrondi aux 10 min) ; les tuiles ne sont rechargées que si la couche est visible */
+  setMtgTime(d: Date) {
+    const ms = Math.floor(d.getTime() / 600000) * 600000;
+    this.mtgWanted = ms >= MTG_FROM ? new Date(ms).toISOString().slice(0, 16) + ":00Z" : "";
+    this.applyMtg();
+  }
+  private applyMtg() {
+    if (!this.vis.mtg || !this.mtgWanted || this.mtgWanted === this.mtgIso) return;
+    const src = this.map.getSource("mtg") as unknown as { setTiles?: (t: string[]) => void } | undefined;
+    if (src?.setTiles) { src.setTiles([MTG_TILES(this.mtgWanted)]); this.mtgIso = this.mtgWanted; }
+  }
+
   setVisible(key: LayerKey, on: boolean) {
     this.vis[key] = on;
+    if (key === "mtg") this.applyMtg();
     LAYER_IDS[key].forEach((l) => this.map.setLayoutProperty(l, "visibility", on ? "visible" : "none"));
     if (key === "events") this.markers.forEach((m) => (m.node.style.display = on ? "" : "none"));
     if (key === "communes") this.labels.forEach((l) => (l.node.style.display = on ? "" : "none"));
@@ -285,7 +306,7 @@ export class MapView {
   }
 
   flyTo(lon: number, lat: number, zoom = 11.5) {
-    this.map.flyTo({ center: [lon, lat], zoom, duration: 900, padding: { left: 380, right: 350, top: 90, bottom: 275 } });
+    this.map.flyTo({ center: [lon, lat], zoom, duration: 900 });
   }
 }
 

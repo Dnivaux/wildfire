@@ -1,0 +1,49 @@
+{
+ "tile": "0668_6810",
+ "acquisition": "2024-03-07",
+ "points": 25903112,
+ "cell_m": 20.0,
+ "source": "IGN LiDAR HD (Licence Ouverte 2.0), Sylva 3.1.0",
+ "tile_means": {
+  "canopy_h95_m": 17.039924986020253,
+  "cover_gt2m": 0.5924370855939486,
+  "understory": 0.057633086937073606,
+  "trees_per_ha": 151.97
+ },
+ "burnt_vs_unburnt": {
+  "canopy_h95_m": {
+   "burnt_median": 18.093705600092285,
+   "unburnt_median": 16.611041699988142,
+   "effect_auc": 0.645385277129163,
+   "p_value_naive": 2.4769937016154205e-36,
+   "n_burnt": 1236,
+   "n_unburnt": 1264
+  },
+  "cover_gt2m": {
+   "burnt_median": 0.6344198833394328,
+   "unburnt_median": 0.5800959175461589,
+   "effect_auc": 0.6420811826635533,
+   "p_value_naive": 8.909285436774755e-35,
+   "n_burnt": 1236,
+   "n_unburnt": 1264
+  },
+  "understory_0p5_2m": {
+   "burnt_median": 0.038613710049173716,
+   "unburnt_median": 0.04856995978525723,
+   "effect_auc": 0.4244938885133751,
+   "p_value_naive": 6.264933123005243e-11,
+   "n_burnt": 1236,
+   "n_unburnt": 1264
+  },
+  "trees_per_ha": {
+   "burnt_median": 150.0,
+   "unburnt_median": 150.0,
+   "effect_auc": 0.5064456085371349,
+   "p_value_naive": 0.5725539424953712,
+   "n_burnt": 1236,
+   "n_unburnt": 1264
+  }
+ },
+ "burnt_fraction": 0.4944,
+ "note": "AUC = P(valeur d'une cellule brûlée > valeur d'une cellule non brûlée) ; p-valeurs naïves (autocorrélation spatiale ignorée)."
+}

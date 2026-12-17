@@ -1,211 +1,338 @@
-# Fontainebleau FireWatch
+# FireWatch : détection de feu et de fumée, estimation de la propagation
 
-Détection de feu et de fumée, puis estimation de la propagation, appliquées aux **incendies de juillet 2026 en forêt de
-Fontainebleau**. Application de bureau (Rust + Tauri 2, interface MapLibre) en **deux espaces**, plus un serveur Python pour
-les modèles lourds (SAM 3.1) sur un PC avec GPU.
+Prototype réalisé pour le projet EFREI « Fire Detection and Spread Prediction ». Deux modèles distincts, reliés par des
+observations datées et géoréférencées :
 
-| Espace | Contenu |
+- **Modèle 1, détection** : feu, fumée et forêt visibles dans une image ou une vidéo (SAM 3.1 par invite texte, YOLO), avec
+  position dans l'image, confiance et heure d'observation.
+- **Modèle 2, propagation** : à partir de l'état du feu à l'instant *t*, probabilité que chaque cellule de 100 m soit touchée
+  dans les **1, 3 et 6 heures** suivantes (combustibles, météo horaire, relief, ensemble Monte-Carlo).
+
+Cas d'étude : les incendies de juillet 2026 en forêt de Fontainebleau (Noisy-sur-École, environ 2 000 ha).
+
+## L'application en trois vues
+
+| Vue | Contenu |
 |---|---|
-| **Carte · Propagation** | météo ERA5, indice forêt-météo (FWI), combustibles BD Forêt, relief, simulation du feu, ensemble Monte-Carlo, **prévision à 1 / 3 / 6 h**, **couche spectrale Sentinel-2 (NDVI, NDMI, cicatrice dNBR) et validation de la simulation**, communes exposées, caméras, fiches de données |
-| **Vidéo · Détection** | une vidéo ou une photo → **YOLO** (local, Rust) et **SAM 3.1** (sur votre serveur) pour *fire*, *smoke*, *forest* ; observations avec heure et confiance, alertes, statut de géolocalisation, passage à la prévision |
+| **France** | Feux cartographiés par EFFIS, points chauds VIIRS 375 m et image satellite du jour (NASA GIBS), danger météo FWI, **Météosat MTG-FCI toutes les 10 min** (température du feu à 3,8 µm ou couleurs vraies). Frise annuelle des surfaces brûlées, lecture jour par jour ou par pas de 10 min. Un clic sur la carte simule un départ de feu au point choisi ou trace le signal feu Météosat de la journée en ce point. |
+| **Fontainebleau 2026** | Simulation calée sur les surfaces rapportées, ensemble de 200 membres, prévision à 1, 3 et 6 h, validation Sentinel-2, couche Météosat à l'heure de la simulation. Frise : FWI, température, humidité, vent, surface brûlée. |
+| **Détection vidéo** | Vidéo ou photo : feu et fumée (SAM 3.1 sur un serveur GPU, YOLO Pyronear local), **forêt et végétation** (segmentation de scène ADE20K dans l'image, part de forêt BD Forêt dans le champ de la caméra, structure LiDAR HD et Sylva), **vidéo thermique synchronisée** (points chauds, alertes RGB confirmées par le thermique), **analyse spectrale RGB** d'une vidéo classique (couleur et scintillement des flammes, sans serveur) ; observations horodatées, alertes par persistance, passage d'une observation à la prévision. |
 
-## Correspondance avec la consigne (« Fire Detection and Spread Prediction »)
+![France](docs/france.png)
+![Fontainebleau](docs/fontainebleau.png)
+![Détection vidéo](docs/video.png)
+![Forêt et végétation](docs/video_vegetation.png)
+![RGB et thermique](docs/video_thermal.png)
+![Météosat](docs/france_mtg.png)
+![Analyse spectrale RGB](docs/video_spectral.png)
 
-| § de la consigne | Où c'est traité |
-|---|---|
-| 1-2 Deux modèles, question : quelles cellules touchées dans 1, 3, 6 h ? | modèle 1 = espace Vidéo ; modèle 2 = espace Carte (bouton « Prévoir depuis l'instant affiché ») |
-| 3 Données : fournisseur, licence, couverture, acquisition, SCR, résolution, variables, limites | bouton **Fiches de données** (onglet Couches) ; mêmes fiches ci-dessous |
-| 4 Détecteur « fire, smoke, forest » | YOLO11 (`python/train_yolo11.py`, ONNX dans l'application) pour *fire*/*smoke* ; SAM 3.1 avec le texte *forest* pour la forêt |
-| 3 Données spectrales (consigne : végétation) | `python/sentinel2_fire.py` : Sentinel-2 L2A libre, indices NDVI / NDMI / dNBR sur la grille de l'application |
-| 5 Exemples aux instants t : prédicteurs connus à t, cible « touchée dans l'horizon » | `fw-cli examples` (Rust) + `python/spread_baseline.py` ; le modèle physique donne la même probabilité |
-| 6 Couplage : garder observation ≠ sortie de modèle ; pas de front précis si incertain | une détection ne donne qu'une **direction** ; elle n'alimente la prévision que si la caméra est connue et la confiance suffisante ; la graine est un rayon (distance tirée au hasard), pas un point |
-| 7 Open badge : Python, GitHub + README, présentation | voir « Open badge » plus bas |
+## Correspondance avec la consigne
 
-## Lancer
-
-```bash
-# application de bureau
-npm install
-npm run tauri dev            # premier lancement : compilation + ~45 Mo de données ouvertes, puis cache
-
-# serveur d'inférence (PC avec GPU) : voir « Serveur SAM 3.1 »
-# entraînement YOLO11 : voir « Entraîner YOLO11 »
-
-cargo test --workspace       # 33 tests (calcul, données, vision, client serveur)
-npm run bench                # temps de calcul sans interface
-```
-
-Prérequis : Rust ≥ 1.77, Node ≥ 20 (Xcode sous macOS). Aucune clé d'API pour la carte : ERA5 (Open-Meteo), IGN et data.gouv.fr
-sont ouverts.
-
-## Couche spectrale Sentinel-2
-
-`python python/sentinel2_fire.py` télécharge (sans clé) trois scènes Sentinel-2 L2A de la tuile 31UDP et écrit des grilles à 100 m, alignées sur la
-carte, dans `data/spectral/` : **8/07** (avant, 0 % de nuages), **13/07 à 10:57 UTC** (feu en cours) et **20/07** (après, 0 % de nuages).
-L'application les affiche (NDVI, NDMI avant le feu ; dNBR aux deux dates ; cicatrice ; carte d'**accord simulation / observation**) et valide la
-simulation : cellules de forêt seulement (en juillet, les moissons font aussi varier le dNBR), deux foyers avec lutte.
-
-| Seuil dNBR | 13/07 12:57 : observé / simulé (ha) | 20/07 : observé / simulé (ha) | précision · rappel · IoU | AUC de l'ensemble |
-|---|---|---|---|---|
-| 0,15 | 2 174 / 334 | 1 017 / 722 | 0,47 · 0,33 · 0,24 | 0,79 |
-| 0,20 | 1 247 / 334 | 840 / 722 | 0,46 · 0,39 · 0,27 | 0,83 |
-| **0,27** (USGS) | 864 / 334 | 698 / 722 | 0,42 · 0,44 · 0,27 | **0,86** |
-| 0,35 | 754 / 334 | 604 / 722 | 0,39 · 0,47 · 0,27 | 0,87 |
-
-Ce que cela dit, honnêtement :
-- le 13/07, la cicatrice (≈ 860 ha à 0,27) rejoint le « plus de 800 ha » de la presse ; mais le dNBR de cette date est faussé par la fumée (7 000 ha à
-  seuil 0,10) et la simulation n'en couvre qu'environ un tiers ;
-- le 20/07, la **surface** simulée (722 ha) est proche de la surface observée (≈ 700 ha à 0,27) mais le **recouvrement** est modeste (IoU ≈ 0,27) :
-  la forme et l'emplacement diffèrent ; l'ensemble classe pourtant les cellules brûlées avant les autres (AUC 0,83-0,87) ;
-- les ~2 000 ha de la presse ne se retrouvent **pas** dans le dNBR forestier (600 à 1 450 ha selon le seuil) : un feu de sous-bois sous canopée
-  change peu le NBR. Sentinel-2 sous-estime donc probablement la surface réellement parcourue ; la presse, elle, n'est pas un périmètre cartographié.
-
-## Espace « Vidéo · Détection »
-
-1. **Source** : une vidéo (MP4/WebM) ou une image ; l'**heure de début** (heure locale) fixe l'heure d'observation de chaque détection.
-2. **YOLO local** : une image toutes les *x* secondes est envoyée au moteur Rust (`tract`, CPU, ~55 ms pour un YOLOv8n à 320 px).
-   Le modèle est lu dans `models/` ; la fiche `models/<nom>.json` (écrite par `train_yolo11.py`) affiche ses métriques et un
-   avertissement si le jeu d'entraînement était minuscule.
-3. **SAM 3.1 sur votre serveur** : adresse + jeton, « Tester la connexion », textes `fire, smoke, forest`, puis « Segmenter ». Les
-   images sont extraites dans l'application, envoyées au serveur (tâche asynchrone), les masques reviennent et se superposent à la vidéo.
-4. **Observations** : heure, source, classe, **confiance**, surface du masque ; export JSON / CSV.
-5. **Alertes** : règle de persistance *K détections sur N images* au-dessus d'un seuil de confiance.
-6. **Du pixel à la carte** : azimut = azimut de la caméra + (position horizontale − ½) × champ de vision. Statuts affichés :
-   *aucune* (caméra inconnue, ou classe « forest »), *faible* (confiance < seuil : non retenue comme front), *direction*
-   (utilisable). Le bouton « Prévoir à 1 / 3 / 6 h » n'est actif que pour une observation utilisable ; il bascule sur la carte et
-   lance l'ensemble à partir d'un **rayon** (distance inconnue : 1 à 15 km par défaut, tirée au hasard).
-
-## Serveur SAM 3.1 (votre PC)
-
-SAM 3.1 demande un GPU NVIDIA (CUDA), l'accès aux dépôts Hugging Face [facebook/sam3.1](https://huggingface.co/facebook/sam3.1) et
-`facebook/sam3` (accès restreint), Python 3.12+ et PyTorch 2.7+.
-
-```bash
-git clone https://github.com/facebookresearch/sam3 && pip install -e sam3
-hf auth login                                   # jeton Hugging Face (lecture)
-pip install -r python/server/requirements.txt
-export FIREWATCH_TOKEN="$(python -c 'import secrets;print(secrets.token_urlsafe(24))')"
-python python/server/firewatch_server.py --backend sam3 --host 0.0.0.0 --port 8765
-```
-
-Dans l'application, saisir `http://adresse-du-pc:8765` et le jeton, puis « Tester la connexion ». Sans jeton, le serveur refuse d'écouter
-hors de `127.0.0.1`. Sur un réseau, préférez un tunnel SSH (`ssh -L 8765:localhost:8765 serveur`) ou un VPN. Le jeton est stocké en
-clair dans le dossier de données de l'application (permissions 0600).
-
-Routes : `GET /health`, `POST /v1/segment/image`, `POST /v1/segment/video` + `GET /v1/jobs/{id}`, `POST /v1/detect/yolo`.
-`--backend mock` renvoie des masques **factices** pour tester toute la chaîne sans GPU (c'est ainsi que l'interface a été vérifiée) :
-le seul élément non testé de bout en bout est donc le chargement réel de SAM 3 / 3.1, dont l'API suit le dépôt officiel.
-
-## Entraîner YOLO11
-
-```bash
-pip install ultralytics roboflow pyyaml
-python python/train_yolo11.py --roboflow myprojects-20ycu/fire-0fmjn/1      # clé : variable ROBOFLOW_API_KEY ou saisie masquée
-python python/train_yolo11.py --data D-Fire/data.yaml --epochs 50            # jeu local (D-Fire, Pyro-SDIS…)
-```
-
-⚠️ **Le jeu Roboflow du notebook (`fire-0fmjn` v1) ne contient que 2 images d'entraînement et 1 de validation** : toutes les métriques
-du notebook valaient 0 (précision, rappel, mAP). Le script refuse d'entraîner sous 100 images (`--force` pour un essai technique).
-Il faut un jeu bien plus grand : une version plus fournie du projet Roboflow, [D-Fire](https://github.com/gaia-solutions-on-demand/DFireDataset)
-(~21 000 images, fire et smoke) ou [Pyro-SDIS](https://huggingface.co/datasets/pyronear/pyro-sdis) (fumée seulement, pas de flammes).
-Le script exporte en ONNX (opset 12) dans `models/` ; l'application relit les noms de classes et la taille d'entrée dans le fichier.
-YOLO11 (avec ses blocs d'attention) a été vérifié dans le moteur Rust avec un export public.
-Le modèle fourni (`models/fire_smoke_cctv_yolov8n.onnx`, MIT, mAP@0,5 ≈ 0,74 d'après son auteur) sert de démonstration.
-
-## Fiches de données
-
-| Source | Fournisseur · licence | Couverture · acquisition | SCR · résolution | Variables | Limites |
-|---|---|---|---|---|---|
-| ERA5 | ECMWF / Copernicus, via Open-Meteo · licence Copernicus, API CC BY 4.0 (non commercial) | 1940 → aujourd'hui ; utilisé 28/02-16/07/2026 · horaire | WGS 84, 0,25° ≈ 25 km | T 2 m, HR, vent 10 m, précipitations | maille grossière, vent à 10 m, pas de couplage feu-atmosphère |
-| FWI (FFMC, DMC, DC, ISI, BUI) | calculé (Van Wagner & Pickett 1985 ; FFMC horaire 1977) | idem · midi solaire + horaire | point d'allumage | indices, classes EFFIS | démarrage standard, entrées 25 km |
-| BD Forêt® V2 | IGN · Licence Ouverte 2.0 (à confirmer sur le catalogue) | inventaire par département, millésimes variables | Lambert-93, unité ≈ 0,5 ha | type de formation, essence | datée, sans hauteur ni sous-bois |
-| BD CARTO® | IGN · Licence Ouverte 2.0 | millésime courant | Lambert-93, ≈ 1:50 000 | communes, routes, occupation du sol | généralisée (chemins, plans d'eau étroits manquants) |
-| RGE ALTI® | IGN · Licence Ouverte 2.0 | millésime variable | Lambert-93, 1 m → 200 m | altitude du sol | sol nu, pentes lissées |
-| Sentinel-2 L2A | ESA / Copernicus, via Earth Search · données Sentinel libres | 8/07, 13/07, 20/07/2026 (tuile 31UDP) | UTM 31N → WGS 84, 10-20 m → 100 m | B04, B08/B8A, B11, B12, SCL → NDVI, NDMI, dNBR | nuages et fumée, moissons (faux positifs hors forêt), seuil statistique, sous-bois peu visible |
-| Caméras OSM | contributeurs OpenStreetMap, data.gouv.fr · ODbL | instantané du 27/10/2024 | WGS 84 | `man_made=surveillance`, azimut | vidéosurveillance urbaine, azimut rare |
-| Chronologie | presse, Wikipédia (CC BY-SA 4.0) | 8 juillet → 28 août 2026 | — | dates, heures, surfaces | contradictions entre sources, aucun périmètre cartographié |
-| YOLO | modèle fourni : MIT ; vos poids : licence de votre jeu | démonstration (12 époques, CPU) | image, 320 px | boîtes, classe, confiance | confiance non calibrée ; jeu du cours trop petit |
-| SAM 3.1 | Meta · licence Meta SAM, accès restreint | mars 2026 | image, résolution envoyée | masques par texte | candidats à valider ; aucune position géographique |
-
-## Méthode (espace Carte)
-
-1. **Météo** : ERA5 horaire de février à juillet 2026 à 4 nœuds de la grille, interpolés bilinéairement au point d'allumage.
-2. **FWI canadien** (celui d'EFFIS) : FFMC, DMC, DC, ISI, BUI, FWI journaliers à midi solaire, plus un FFMC horaire. Le code reproduit les
-   six valeurs de référence du jeu de test cffdrs.
-3. **Combustibles** : BD Forêt (essence, type de formation) complétée par l'occupation du sol de BD CARTO, traduits en modèles FBP approchés.
-4. **Propagation** : temps de parcours minimal (Dijkstra, 16 directions), 100 m ou 50 m ; vitesse en tête FBP(ISI, BUI), ellipse de
-   rapport L/l FBP, pente RGE ALTI, temps de traversée continu entre les heures.
-5. **Calage en deux temps** : k sur « plus de 800 ha » le soir du 12/07 (feu libre) ; efficacité de la lutte sur ~1 200 ha à 22 h le 13/07 ;
-   surface finale (~2 000 ha) en **validation indépendante**.
-6. **Prévision 1 / 3 / 6 h** : l'état observé à t est figé (cellules brûlées = sources) ; seuls vent, vitesse et lutte varient sur 200 membres.
-   Depuis une détection : graine en **rayon** (position inconnue le long de la visée) au lieu d'un point.
-7. **Exemples d'apprentissage** : pour chaque réalisation « vérité » (paramètres perturbés) et chaque instant t, 2 500 cellules non brûlées
-   proches du front avec des prédicteurs connus à t (distance au front, vent projeté, ISI/BUI/FFMC, combustible, pente, heure) et trois cibles
-   (touchée avant t+1 h, +3 h, +6 h) : `fw-cli examples` puis `python/spread_baseline.py` (validation croisée groupée par réalisation).
+| § | Exigence | Réalisation |
+|---|---|---|
+| 1 | Deux modèles connectés ; une détection décrit le visible, une estimation décrit un futur possible | Vue Détection vidéo (modèle 1), vue Fontainebleau (modèle 2). Les observations sont exportées à part (JSON, CSV) ; les probabilités sont affichées dans une couche distincte de l'état observé. |
+| 2 | Quelles cellules seront touchées dans 1, 3 ou 6 h ? | Bouton « Prévoir depuis l'instant affiché » : 200 membres, carte de probabilité par cellule et surface nouvelle (médiane, p10-p90) à +1, +3, +6 h. |
+| 3 | Pour chaque source : fournisseur, licence, couverture, acquisition, SCR, résolution, variables, limites | Bouton « Fiches de données » de l'application et tableau ci-dessous (21 sources). |
+| 4 | Détecter feu, fumée et forêt | Vue Détection vidéo, bouton « Détecter feu, fumée et forêt ». **Feu et fumée** : SAM 3.1 (invites texte) et YOLO (Pyronear YOLO11s par défaut). **Forêt** : segmentation de scène ADE20K à chaque image (part d'arbres, d'herbe, de cultures, masque vert, observations `forest` exportées avec heure et confiance), part de forêt BD Forêt dans le champ de la caméra, structure de la végétation avant le feu (LiDAR HD et Sylva). **Multispectral** : vidéo thermique synchronisée avec la vidéo RGB (FLAME 2), Météosat 3,8 µm toutes les 10 min sur toute la France, et analyse spectrale RGB d'une vidéo classique (couleur et spectre temporel, scintillement des flammes à 1,5-12 Hz). Évaluations sur vidéos et images réelles (ci-dessous). |
+| 5 | Grille de cellules ; exemples aux instants *t* ; prédicteurs connus à *t* ; cible « touchée pendant l'horizon » | Grille de 100 m (ou 50 m). `fw-cli examples` exporte, pour chaque *t*, des cellules non brûlées avec des prédicteurs connus à *t* (distance au front, vent projeté, ISI, BUI, FFMC, combustible, pente, heure) et trois cibles (+1, +3, +6 h) ; `python/spread_baseline.py` entraîne et valide (validation croisée groupée). |
+| 6 | Garder la distinction observation / sortie de modèle ; pas de front précis si la détection est incertaine ou non géolocalisable | Une détection ne donne qu'une **direction** (azimut caméra + position horizontale × champ de vision). Elle n'alimente la prévision que si la caméra est connue et la confiance au-dessus du seuil ; la graine est un **rayon** dont la distance est tirée au hasard (1 à 15 km), jamais un point. Classe `forest` : contexte, jamais une graine. |
+| 7 | Dépôt GitHub avec README, présentation, explication des idées | Ce fichier et le `README.md` à la racine du dépôt. |
+| 8 | Références (Ultralytics, Pyro-SDIS, D-Fire, Sylva, article) | Utilisées et citées : voir « Références ». |
 
 ## Résultats
 
+### Détection sur vidéo réelle (HPWREN FIgLib)
+
+Six séquences de caméras fixes de surveillance des feux (Californie), une image par minute, 40 min avant et après l'allumage.
+La vérité terrain est l'**instant d'allumage** (pas de boîtes). Alerte : 2 détections sur 3 images consécutives, seuil 0,35,
+classe `smoke`. Commande : `python python/eval_video.py`.
+
+| Détecteur | Séquences détectées | Fausses alarmes avant allumage | Délai médian | Rappel par image après allumage |
+|---|---|---|---|---|
+| SAM 3.1 (`smoke`, RTX 5090, 75 ms/image) | **6 / 6** | **0 / 6** | **8,5 min** | 0,80 |
+| YOLOv8n de démonstration (CPU, 10 ms/image) | 2 / 6 | 1 / 6 (87 % des images avant allumage) | 12 min | 0,23 |
+
+![Évaluation FIgLib](results/eval_video.png)
+
+À lire avec prudence : six séquences seulement, choisies dans une bibliothèque où l'allumage est visible ; le score de SAM 3.1
+après détection est une probabilité de suivi, presque constante, et non une confiance calibrée. Le YOLO fourni est un modèle
+de démonstration (12 époques) : il sert de point de comparaison, pas de référence. Un constat pratique : **SAM 3.1 a besoin
+d'images rapprochées**. Sur la séquence `20190716_FIRE_bl-s-mobo-c`, rien n'est détecté avec une image toutes les 8 min, la
+fumée l'est à +17 min avec une image toutes les 4 min et à +6 min avec une image par minute (le suivi confirme un objet sur
+plusieurs images). L'application échantillonne donc une image toutes les 0,5 s par défaut.
+
+### Détection sur la vigie de Fontainebleau (Pyronear, Croix d'Augas)
+
+103 images de la caméra Pyronear du SDIS 77 à la Croix d'Augas, en forêt de Fontainebleau (8 azimuts), dont 84 avec de la
+fumée annotée par Pyronear. Commande : `python python/eval_images.py --sam --veg`.
+
+| Détecteur | Images avec fumée détectées | Dont bien localisées | Fausses détections (19 images sans fumée) |
+|---|---|---|---|
+| YOLO11s Pyronear (CPU, 73 ms/image) | 82 / 84 (98 %) | 82 | 5 (26 %) |
+| SAM 3.1 `smoke`, image entière | 15 / 84 (18 %) | 13 | 0 |
+| SAM 3.1 `smoke`, 3 tuiles | 20 / 84 (24 %) | 17 | 0 |
+
+Les panaches de cette vigie sont petits, au ras de l'horizon : un détecteur entraîné sur ce type de vue fait beaucoup mieux que
+SAM 3.1 sans entraînement, qui reste en revanche sans fausse alarme. Le YOLO Pyronear a pu voir ces images à l'entraînement :
+son score est probablement optimiste. Végétation (ADE20K) : 53 à 66 % de chaque image, essentiellement « tree ».
+
+Détection de la forêt dans l'image : SAM 3.1 ne renvoie rien pour `forest`, `trees` ou `vegetation` sur les vues de vigie
+(une forêt lointaine est une surface, pas un objet) ; la segmentation de scène ADE20K la reconnaît sur le massif plat de
+Fontainebleau (58 % de « tree » sur la vue de l'azimut 161°) mais classe en « mountain » les versants boisés lointains
+(Alpes-Maritimes, Californie). D'où les deux sources complémentaires : la BD Forêt dans le champ de la caméra, et le LiDAR.
+
+### RGB et thermique (FLAME 2)
+
+`python/eval_flame2.py` : quatre paires de vidéos FLAME 2 filmées par un drone à double caméra (brûlage dirigé, Arizona,
+novembre 2021), une image toutes les 2 s. Les paires 1 et 2 sont filmées avant l'allumage (témoins sans feu), les paires 6
+et 7 pendant le brûlage (feu visible sur toutes les images d'après les étiquettes FLAME 2). Le seuil thermique a été choisi
+sur les paires 6 et 2, puis vérifié sur les paires 7 et 1.
+
+| Part des images | Paire 6 (feu) | Paire 2 (sans feu) | Paire 7 (feu, test) | Paire 1 (sans feu, test) |
+|---|---|---|---|---|
+| SAM 3.1 sur le RGB : feu ou fumée (score ≥ 0,35) | 46 % | 0 % | 38 % | 0 % |
+| Thermique, toute zone chaude (≥ 0,2 % de l'image) | 100 % | 100 % | 100 % | 100 % |
+| Thermique, zone chaude compacte (0,2 à 5 %) | 99 % | 8 % | 100 % | 3 % |
+| RGB ou thermique compact | 99 % | 8 % | 100 % | 3 % |
+
+La vidéo thermique de ce drone est en fausses couleurs à échelle automatique : elle ne donne pas de température. La caméra
+étale sa palette entre le plus froid et le plus chaud de la scène. Avec un feu, seules les flammes atteignent le haut de la
+palette (1 à 2 % de l'image) ; sans feu, c'est un grand pan de sol chauffé par le soleil (14 à 16 %). D'où la règle de la zone
+chaude compacte, utilisée par l'application. Le thermique voit les flammes sous la canopée et la fumée, là où le RGB n'en
+voit que 38 à 46 % ; le RGB, lui, ne donne aucune fausse alarme. Réserves : quatre vidéos d'un seul brûlage ; les vols
+témoins regardent l'horizon au-dessus d'une prairie, les vols avec feu la forêt à la verticale ; deux palettes différentes.
+Une caméra radiométrique (FLAME 3, °C par pixel) permettrait un seuil absolu.
+
+### Analyse spectrale RGB d'une vidéo classique (VisiFire)
+
+Une vidéo ordinaire n'a que trois bandes du visible : on ne peut pas en tirer d'infrarouge ni de température. On peut en
+revanche analyser la couleur de chaque pixel et son **spectre dans le temps** : une flamme scintille entre 1,5 et 12 Hz
+(Töreyin et al., 2006). `src/spectral.ts` et `python/eval_spectral.py` appliquent le même algorithme : fenêtres de 2,4 s
+d'images consécutives, transformée de Fourier de la luminance de chaque pixel, pixel « flamme » si sa couleur est
+rouge-orangé, saturée et lumineuse **et** s'il scintille dans cette bande ; fenêtre retenue si au moins 0,3 % de l'image.
+
+| Vidéos (fenêtres de 2,4 s) | Fenêtres marquées « flamme » |
+|---|---|
+| 11 feux filmés par caméra fixe (VisiFire, 10-15 images/s) | 97 % en moyenne (100 % pour 10 vidéos sur 11) |
+| Circulation routière, sans feu | 8 % |
+| Phares de voitures la nuit (pièges) | 50 % et 100 % |
+| Drone FLAME 2 à 30 images/s : feu / sans feu | 61 % / 32 % |
+
+La méthode trouve les flammes visibles d'une caméra fixe, mais les lumières de voitures la nuit la trompent et elle ne
+convient pas à une caméra qui bouge (les mouvements du drone font varier les pixels comme des flammes). Il faut au moins
+10 images/s : les vidéos FIgLib (une image par minute) et les vidéos de test réduites à 4-5 images/s ne s'y prêtent pas.
+Elle complète SAM 3.1 et YOLO sans les remplacer. Seuils fixés à partir de ces mêmes vidéos (pas de jeu de test séparé).
+
+### Météosat MTG-FCI sur les feux de France (EFFIS)
+
+`python/eval_mtg.py` : 130 feux EFFIS d'au moins 100 ha en France entre août 2025 et décembre 2026. Pour chaque feu, une
+image Météosat par heure, de la veille à midi jusqu'au jour de détection EFFIS à 23 h UTC, fenêtre d'environ 20 km autour du
+centre du feu. Témoin : le même point aux mêmes heures, 30 jours avant ou après, sans feu EFFIS à moins de 25 km.
+
+| Règle (canal 3,8 µm) | Feux détectés | Fausses alarmes (témoins) | AUC |
+|---|---|---|---|
+| Écart pixel le plus chaud - médiane ≥ 70 | 84 % | 3 % | 0,95 |
+| **Écart ≥ 70 et pixel le plus chaud ≥ 150** (application) | **76 %** | **0 %** | 0,88 |
+
+Avec l'écart seul, des nuages froids sur une partie de la fenêtre font baisser la médiane et un sol chauffé par le soleil
+passe le seuil : pour Fontainebleau, un faux signal apparaît la veille à midi. La seconde condition l'élimine ; le premier
+signal du feu de Fontainebleau tombe alors le 12/07 à 16 h UTC en images horaires (15 h 40 en images toutes les 10 min dans
+l'application), environ 2 h avant la cartographie EFFIS. Délai médian par rapport à l'heure EFFIS : +1,3 h (quartiles -7 h et
++2,5 h), l'heure EFFIS étant celle de la première cartographie, pas de l'allumage. Détection selon la taille : 79 % entre 100
+et 200 ha, 69 % entre 200 et 500 ha, 82 % au-delà. Réserves : les seuils 70 et 150 ont été fixés sur le seul feu de
+Fontainebleau ; le canal 3,8 µm ne voit pas sous les nuages ; l'image est une composition colorée, pas une
+température calibrée (le produit FRP d'EUMETSAT n'est disponible sur EUMETView que depuis le 23/07/2026).
+
+### Propagation (Fontainebleau)
+
 | | Observé (presse) | Simulé |
 |---|---|---|
-| Soirée du 12/07, 22 h | > 800 ha | 800 ha (calage, k = 1,07) |
-| 13/07, 22 h, secteur de Noisy | ~ 1 200 ha | 1 199 ha (calage de la lutte : 2,9 % de la vitesse libre) |
-| Fixation 14-15/07, deux foyers | ~ 2 000 ha | 1 455 ha (validation : −27 %) |
-| Même scénario sans lutte | | 18 150 ha le 13/07 à 22 h |
+| Soirée du 12/07, 22 h | > 800 ha | 800 ha (calage de la vitesse, k = 1,07) |
+| 13/07, 22 h | ~ 1 200 ha | 1 199 ha (calage de la lutte : 2,9 % de la vitesse libre) |
+| Fixation 14-15/07, deux foyers | ~ 2 000 ha | 1 455 ha (validation indépendante : -27 %) |
+| Sans lutte, 13/07 22 h | | 18 150 ha |
 
-- **Validation indépendante (Sentinel-2)** : AUC 0,83-0,87 de la probabilité d'ensemble contre la cicatrice du 20/07, IoU ≈ 0,27 (voir plus haut).
-- Ensemble : bande p10-p90 de 216 à 2 083 ha à 22 h le 12/07 (observé : 800). Communes évacuées d'après la presse : Le Vaudoué (P = 88 %),
-  Achères-la-Forêt (32 %).
-- Prévision depuis l'état de 21 h le 12/07 (432 ha brûlés) : surface nouvelle médiane +693 / +729 / +783 ha à +1 / +3 / +6 h (p10-p90 très large).
-- **Modèle appris** (160 000 exemples, 8 réalisations, étiquettes synthétiques) : AUC ≈ 0,98-0,99 pour le modèle physique *et* le modèle appris ;
-  la probabilité physique est mal calibrée (Brier 0,014-0,017 contre 0,004-0,008 pour le modèle appris), car peu de cellules sont touchées après
-  l'effet de la lutte (0,7-1,7 % de positifs). Avec des étiquettes simulées, le modèle appris imite le simulateur : ce n'est pas une preuve de
-  performance sur le feu réel.
+Validation par la cicatrice Sentinel-2 (dNBR > 0,27, forêt seulement) : AUC 0,86 de la probabilité d'ensemble contre la
+cicatrice du 20/07 ; surface proche (722 ha simulés, environ 700 ha observés) mais recouvrement modeste (IoU 0,27).
+Modèle appris sur les exemples de l'étape 5 : AUC 0,98 à 0,99, mieux calibré que la probabilité physique (Brier 0,004 à 0,008
+contre 0,014 à 0,017). Les étiquettes étant simulées, le modèle appris imite le simulateur : ce n'est pas une preuve sur le feu réel.
 
-## Limites à garder en tête
+### Végétation avant le feu (LiDAR HD IGN et Sylva)
 
-- Chronologie et surfaces viennent de la presse et de Wikipédia (heures parfois estimées, signalées) ; positions des foyers approchées.
-- ERA5 : maille de 25 km, vent à 10 m. AROME, ICON-D2 et IFS donnent un vent du même secteur (est-nord-est) : l'idée d'un feu « poussé vers
-  Fontainebleau » le 13/07 n'apparaît pas dans ces données.
-- La lutte est un seul facteur de vitesse après le 12/07 22 h ; FBP est conçu pour des forêts canadiennes ; les étiquettes de l'étape 7 sont simulées.
-- Les caméras OSM sont de la vidéosurveillance urbaine, pas des vigies feu. Une détection image → carte donne une direction, jamais une position.
-- Les détections YOLO fournies sont celles d'un petit modèle de démonstration (fausses alarmes dans les nuages) ; SAM produit des masques candidats.
-- La fenêtre Tauri elle-même (WebView) n'a pas pu être lancée dans l'environnement de développement ; l'interface a été vérifiée dans Chrome avec
-  les données du vrai moteur et le serveur en mode simulé.
+`python/vegetation_lidar.py` applique la bibliothèque Sylva (notebook `vegetation_detection_sylva.ipynb`) au LiDAR aéroporté :
+dalle `0668_6810` de 1 km², acquise le 7 mars 2024, brûlée à 49 % le 12 juillet 2026 (contour EFFIS). Grille de 20 m.
 
-## Open badge
+| Variable (médiane) | Cellules brûlées | Non brûlées | AUC |
+|---|---|---|---|
+| Hauteur de canopée p95 | 18,1 m | 16,6 m | 0,65 |
+| Couvert au-dessus de 2 m | 0,63 | 0,58 | 0,64 |
+| Sous-bois 0,5-2 m | 0,039 | 0,049 | 0,42 |
 
-La consigne demande : **implémenter le projet en Python**, créer un **GitHub avec un README**, **présenter le GitHub**, **expliquer les idées**, puis
-partager le badge sur LinkedIn. Ce dépôt est construit en Rust pour l'application, mais la partie Python est complète et autonome :
-`python/server/` (inférence SAM 3.1 / YOLO), `python/train_yolo11.py` (entraînement Roboflow / D-Fire), `python/export_onnx.py`,
-`python/sentinel2_fire.py` (indices et cicatrice Sentinel-2), `python/spread_baseline.py` (exemples → modèle de propagation). Vérifiez auprès de votre encadrant que ce découpage répond bien au critère
-« Python » (sinon, le modèle de propagation et le détecteur existent aussi sous forme de scripts Python ici ; seule la simulation physique
-de référence est en Rust).
+Le feu a parcouru la partie la plus haute et la plus fermée de la dalle. C'est une association sur une seule dalle (cellules
+voisines non indépendantes, acquisition hivernale sans feuilles, lutte non prise en compte), pas une relation causale.
 
-Pour publier :
+![LiDAR](results/lidar_0668_6810/figure.png)
+
+## Installation et lancement
 
 ```bash
-git init && git add . && git commit -m "Fontainebleau FireWatch"
-git remote add origin https://github.com/<vous>/fontainebleau-firewatch.git && git push -u origin main
+# application de bureau (Rust + Tauri 2, interface MapLibre)
+npm install
+npm run tauri dev            # premier lancement : compilation et environ 45 Mo de données ouvertes, puis cache
+cargo test --workspace       # 40 tests (FWI, propagation, données, vision, client serveur)
 ```
 
-Vérifiez avant de publier : les poids ou jeux de données tiers (licences), l'absence de jeton dans les fichiers, `models/*.onnx` (ignorés par git).
+Prérequis : Rust 1.77 ou plus, Node 20 ou plus. Aucune clé d'API. Sous Linux avec un GPU NVIDIA, l'application désactive le
+rendu DMA-BUF de WebKitGTK (`WEBKIT_DISABLE_DMABUF_RENDERER=1`), qui laisse souvent la carte WebGL noire.
+
+### Serveur SAM 3.1 (PC avec GPU NVIDIA)
+
+Accès accordé au dépôt Hugging Face [facebook/sam3.1](https://huggingface.co/facebook/sam3.1) (accès sur demande), puis :
+
+```bash
+uv venv --python 3.12 .venv-sam3 && export VIRTUAL_ENV=$PWD/.venv-sam3
+uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128   # cu128 : nécessaire pour les RTX 50xx
+git clone https://github.com/facebookresearch/sam3 third_party/sam3 && uv pip install -e third_party/sam3
+uv pip install einops pycocotools psutil scipy onnxruntime matplotlib onnx onnxslim -r python/server/requirements.txt
+hf auth login
+.venv-sam3/bin/python python/server/firewatch_server.py --port 8765      # environ 25 s de chargement, 7 Go de mémoire GPU
+```
+
+L'application teste le serveur au démarrage (`http://127.0.0.1:8765`). Pour un serveur distant : `FIREWATCH_TOKEN`, `--host
+0.0.0.0`, de préférence derrière un tunnel SSH. `python/sam31.py` contourne deux défauts du dépôt `sam3` de décembre 2026 : un
+argument `offload_state_to_cpu` refusé par le modèle multiplex, et des branches du détecteur exécutées hors du contexte bfloat16.
+`--backend mock` renvoie des masques factices pour tester l'interface sans GPU.
+
+### Jeux de test et évaluations
+
+```bash
+python python/test_data.py models             # modèles ONNX (YOLO Pyronear et démonstration), ignorés par git
+python python/test_data.py fontainebleau      # vigie Pyronear de la Croix d'Augas, par azimut, avec boîtes de fumée
+python python/test_data.py figlib --n 6       # HPWREN FIgLib : images, vidéo MP4 reconstruite, instant d'allumage
+python python/test_data.py pyronear --n 200   # Pyronear, caméras françaises, boîtes de fumée (format YOLO)
+python python/test_data.py flame2 --pair 6    # FLAME 2 : vidéos RGB et thermique synchronisées (paires 1 à 7)
+python python/eval_flame2.py                  # FLAME 2 : SAM 3.1 sur le RGB, points chauds thermiques, fusion
+python python/eval_mtg.py --min-ha 100        # Météosat MTG-FCI : signal feu sur les feux EFFIS de France
+python python/test_data.py visifire           # VisiFire : feux filmés par caméra fixe et pièges sans feu (MP4)
+python python/eval_spectral.py                # analyse spectrale RGB : couleur et scintillement des flammes
+python python/eval_video.py                   # FIgLib : YOLO et SAM 3.1, délai de détection et fausses alarmes
+python python/eval_images.py --sam --veg      # Croix d'Augas : détection par image, localisation, végétation
+python python/vegetation_lidar.py             # LiDAR HD et Sylva sur la zone brûlée
+python python/train_yolo11.py --data D-Fire/data.yaml --epochs 50   # entraînement YOLO11 (D-Fire, Pyro-SDIS)
+```
+
+Les vidéos du jeu Pyronear 2025 (9,3 Go, `pyronear/wildfires2025`, dossier `videos`) conviennent pour une évaluation plus large.
+
+### Tester la vue Détection vidéo
+
+1. Lancer le serveur SAM 3.1 (ci-dessus), puis l'application : `npm run tauri dev`. La pastille en haut à droite doit
+   afficher « SAM 3.1 : NVIDIA … » ; sinon, dans la vue, « Tester la connexion ».
+2. **Fumée et forêt sur Fontainebleau** : « Choisir une vidéo ou une image », prendre
+   `data/test/fontainebleau/azimut_161/croix_augas_azimut_161.mp4` (ou une photo de `data/test/pyro25/` dont le nom contient
+   `croix-augas`). La caméra et son azimut sont reconnus d'après le nom du fichier. Cliquer « Détecter feu, fumée et forêt » :
+   masque vert de végétation, observations `forest`, section « Forêt et végétation » (image, champ de la caméra, LiDAR).
+   Puis « Analyser avec YOLO » : boîtes de fumée du modèle Pyronear. Ces vidéos assemblent des images prises à des jours
+   différents : préférer YOLO ou l'analyse image par image au suivi vidéo de SAM.
+3. **Départ de feu réel** : `data/test/figlib/20170520_FIRE_lp-s-iqeye/20170520_FIRE_lp-s-iqeye.mp4`, « Détecter feu, fumée
+   et forêt » : la fumée apparaît vers la moitié de la vidéo (l'allumage), l'alerte se déclenche après 3 détections sur 5 images.
+4. **Couplage avec la propagation** : avec la vidéo de la Croix d'Augas chargée, régler « Début (heure locale) » sur
+   12/07/2026 21:00 (fenêtre du cas d'étude), cliquer une observation `smoke` (baisser « Confiance min. » à 0,30 si le bouton reste grisé), puis « Prévoir à 1, 3 et
+   6 h » : la carte Fontainebleau s'ouvre avec le rayon de visée et la probabilité de propagation. C'est un test fonctionnel
+   (images de 2024 rejouées à la date du feu), pas une observation réelle du feu de 2026.
+5. **RGB et thermique (FLAME 2)** : « Choisir une vidéo ou une image », sélectionner ensemble
+   `data/test/flame2/pair6/flame2_pair6_rgb.mp4` et `flame2_pair6_ir.mp4` (Ctrl + clic). La vidéo thermique s'affiche en
+   vignette synchronisée (clic pour l'agrandir). « Analyser le thermique » (local, sans serveur) ou « Détecter feu, fumée et
+   forêt » : zone chaude en orange, observations `hotspot`, courbe thermique dans la frise, alertes « confirmées thermique »
+   et tableau RGB / thermique / les deux. Témoin sans feu : `data/test/flame2/pair2` (peu de points chauds compacts).
+6. **Analyse spectrale RGB** (vidéo classique, sans serveur) : charger `data/test/visifire/forest2.mp4`. Les images/s sont
+   mesurées au chargement (15). « Analyser le spectre RGB » : flammes qui scintillent en orange sur l'image, spectre moyen
+   des pixels flamme et des autres pixels, fréquence dominante, végétation verte, observations `spectre RGB`. Pièges :
+   `CarLights2.mp4` (fausse alarme attendue), `Car_Counting.mp4` (peu de fenêtres marquées).
+7. **Exports** : « Exporter JSON / CSV » (observations avec heure, classe, confiance, boîte, azimut et statut de géolocalisation).
+8. **Sans GPU** : `python python/server/firewatch_server.py --backend mock` (masques factices) pour vérifier l'interface.
+
+### Tester Météosat (vue France)
+
+1. Vue **France**, couche « Météosat MTG, toutes les 10 min ». Le curseur sous la couche règle l'heure (UTC) ; la lecture
+   et les flèches du clavier avancent de 10 min (Maj + flèche : un jour).
+2. Choisir le 12/07/2026 vers 16 h UTC : le feu de Fontainebleau apparaît en rouge vif au sud-ouest de Melun.
+3. Cliquer la carte à cet endroit, puis « Signal Météosat de la journée » : courbe des 144 images du jour, premier signal feu
+   à 15 h 40 UTC. Fonctionne partout en France (et en Europe) depuis le 5 août 2025, sans compte ni clé.
+4. Dans la vue Fontainebleau 2026, la même couche suit l'heure de la simulation (Couches > Données).
+
+## Fiches de données
+
+| Source | Fournisseur, licence | Couverture, acquisition | SCR, résolution | Variables | Limites |
+|---|---|---|---|---|---|
+| ERA5 | ECMWF / Copernicus via Open-Meteo ; licence Copernicus | 1940 à aujourd'hui, horaire | WGS 84, 0,25° | T 2 m, HR, vent 10 m, pluie | maille de 25 km, vent à 10 m |
+| FWI (FFMC, DMC, DC, ISI, BUI) | calculé (Van Wagner et Pickett 1985) | midi solaire et horaire | point d'allumage | indices, classes EFFIS | entrées à 25 km |
+| BD Forêt V2 | IGN ; Licence Ouverte 2.0 | millésimes départementaux | Lambert-93, 0,5 ha | formation, essence | datée, sans sous-bois |
+| BD CARTO | IGN ; Licence Ouverte 2.0 | millésime courant | Lambert-93, 1:50 000 | communes, routes, occupation du sol | généralisée |
+| RGE ALTI | IGN ; Licence Ouverte 2.0 | millésime variable | Lambert-93, 1 m à 200 m | altitude | pentes lissées |
+| LiDAR HD | IGN ; Licence Ouverte 2.0 | dalle acquise le 07/03/2024 | Lambert-93, environ 10 pts/m² | hauteur, couvert, sous-bois | hiver, 2 ans avant le feu |
+| Sentinel-2 L2A | ESA / Copernicus via Earth Search ; libre | 8, 13 et 20/07/2026 | UTM 31N, 10-20 m vers 100 m | NDVI, NDMI, dNBR | nuages, fumée, moissons |
+| EFFIS, surfaces brûlées | JRC / Copernicus EMS ; citation | 2000 à aujourd'hui, quotidien | WGS 84 ; MODIS, VIIRS, Sentinel-2 | contour, date, surface, occupation | feux de moins de 30 ha souvent absents |
+| Points chauds VIIRS | NASA FIRMS via GIBS ; NASA ouvert | NOAA-20 et 21, 2 passages par jour | Web Mercator, 375 m | anomalie thermique | nuages ; sources industrielles |
+| Image VIIRS couleurs vraies | NASA GIBS ; NASA ouvert | quotidienne, vers 13 h 30 | Web Mercator, 375 m | réflectance | contexte visuel seulement |
+| Caméras OSM | contributeurs OpenStreetMap ; ODbL | instantané du 27/10/2024 | WGS 84 | position, azimut | vidéosurveillance urbaine |
+| Chronologie | presse, Wikipédia (CC BY-SA 4.0) | 8/07 au 28/08/2026 | sans objet | dates, heures, surfaces | sources parfois contradictoires |
+| Météosat MTG-FCI | EUMETSAT, MTG-I1, via EUMETView ; citation | température du feu depuis le 05/08/2025, toutes les 10 min | géostationnaire, 1 à 2 km | composition 3,8, 2,2 et 1,6 µm | image composée, nuages, petits feux sous le pixel |
+| FLAME 2 | Northern Arizona University ; CC BY 4.0 | brûlage dirigé, novembre 2021 | image aérienne ; RGB 1080p ou 4K, thermique 640×512 | vidéos RGB et thermique synchronisées, étiquettes feu et fumée | thermique sans température, palettes différentes |
+| VisiFire | Université Bilkent (B. U. Töreyin) ; aucune licence indiquée, usage local de test | extraits de démonstration, 2006-2009 | image 320×240 à 400×256, 10-15 images/s | feux et pièges sans feu | peu de vidéos ; seuils fixés sur ces mêmes vidéos |
+| HPWREN FIgLib | UC San Diego ; crédit HPWREN | 2016-2026, 528 séquences | image, réduite à 1280 px | instant d'allumage | Californie, pas de boîtes |
+| Pyronear samples-francia | Pyronear ; Apache 2.0 | caméras françaises | image | boîtes de fumée | pas de flammes |
+| Segmentation de scène ADE20K | OpenMMLab, UperNet ConvNeXt-S ; MIT | modèle 2022 | image, 512 px | arbres, herbe, plantes, cultures | forêt lointaine classée « mountain » |
+| YOLO11s Pyronear | Pyronear, rapid-raccoon v8.1.0 ; AGPL-3.0 | entraîné en mai 2026 | image, 1024 px | boîtes de fumée | a pu voir les images de test |
+| Modèle YOLO de démonstration | Hugging Face `fiacecson20/cctv-ai-fire-smoke` | 12 époques, CPU | 320 px | fire, smoke | carte du dépôt : MIT ; métadonnées ONNX : AGPL-3.0 (Ultralytics), à vérifier avant diffusion |
+| SAM 3.1 | Meta ; licence SAM, accès sur demande | mars 2026 | image envoyée | masques par texte | candidats à valider ; aucune position géographique |
+
+## Méthode de propagation
+
+1. Météo ERA5 horaire interpolée au point d'allumage ; FWI canadien (celui d'EFFIS), vérifié sur les valeurs de référence de cffdrs.
+2. Combustibles BD Forêt et BD CARTO traduits en modèles FBP approchés ; pente RGE ALTI.
+3. Temps de parcours minimal (Dijkstra, 16 directions) ; vitesse en tête FBP(ISI, BUI), ellipse de rapport L/l FBP.
+4. Calage en deux temps (vitesse sur 800 ha, lutte sur 1 200 ha), validation sur la surface finale et la cicatrice Sentinel-2.
+5. Prévision : état à *t* figé ; vent, vitesse et lutte perturbés sur 200 membres.
+
+## Limites
+
+- Chronologie et surfaces viennent de la presse ; positions des foyers approchées.
+- ERA5 à 25 km ; FBP est conçu pour les forêts canadiennes ; la lutte est un seul facteur de vitesse.
+- Une détection d'image donne une direction, jamais une position ; les caméras OSM ne sont pas des vigies feu.
+- Les étiquettes du modèle appris sont simulées ; l'évaluation vidéo porte sur six séquences californiennes.
+- Le thermique FLAME 2 n'est pas radiométrique : un point chaud est relatif à la scène. Le signal Météosat est tiré d'une
+  image composée (pas d'une température calibrée) et ne voit pas sous les nuages.
+- La fenêtre Tauri n'a pas été ouverte pendant ces vérifications : l'interface a été contrôlée dans Chromium avec les données
+  réelles du moteur (maquettes `fw-cli mock` et `fw-cli effis`) et le vrai serveur SAM 3.1.
 
 ## Structure
 
 ```
-crates/core    moteur de calcul pur (FWI, météo, combustibles, rasters, propagation, ensembles, prévision) + tests
-crates/data    téléchargements, cache disque, service (init, simulate, ensemble, calibrate, forecast, export d'exemples), fw-cli
-crates/vision  inférence YOLO (ONNX, tract), NMS, fw-detect
-crates/remote  client du serveur d'inférence, réglages (jeton en 0600), fw-remote
-src-tauri      commandes Tauri (init, simulate, ensemble, calibrate, forecast, detect, import_model, remote_call, réglages, export)
-src            interface TypeScript : carte MapLibre, frise, panneaux, espace Vidéo
-python         serveur d'inférence, entraînement YOLO11, export ONNX, grilles Sentinel-2, modèle de propagation appris
-data/spectral  grilles Sentinel-2 produites par python/sentinel2_fire.py (ignorées par git)
-models         modèle ONNX de démonstration
+crates/core     calcul pur : FWI, météo, combustibles, rasters, propagation, ensembles, prévision (tests)
+crates/data     téléchargements, cache, service, EFFIS, carte nationale ; fw-cli (mock, effis, examples, bench)
+crates/vision   inférence YOLO (ONNX, tract) ; crates/remote : client du serveur d'inférence
+src-tauri       commandes Tauri ; src : interface (france.ts, app.ts, video.ts, spectral.ts, charts.ts, mapview.ts)
+python          serveur SAM 3.1 (server/), sam31.py, test_data.py, eval_video.py, eval_images.py, eval_flame2.py,
+                eval_mtg.py, eval_spectral.py, vegetation_lidar.py, vegetation_seg.py,
+                train_yolo11.py, export_onnx.py, sentinel2_fire.py, spread_baseline.py
+results         évaluations versionnées (eval_video.*, eval_fontainebleau, eval_flame2, eval_mtg, eval_spectral, lidar_0668_6810/)
+docs            captures d'écran
 ```
 
-Sources : [Wikipédia](https://fr.wikipedia.org/wiki/Incendies_de_2026_dans_le_massif_forestier_de_Fontainebleau),
-[Euronews](https://fr.euronews.com/2026/07/13/un-incendie-dampleur-exceptionnelle-sevit-dans-la-foret-de-fontainebleau-des-habitants-eva),
-ERA5 (ECMWF / Copernicus) via Open-Meteo, IGN (BD CARTO®, BD Forêt® V2, RGE ALTI®), OpenStreetMap contributors, SAM 3.1 (Meta),
-Ultralytics YOLO, [Sentinel-2 / Copernicus](https://commons.wikimedia.org/wiki/File:Wildfire_burns_in_Fontainebleau_Forest,_France_(P-070474-00-14).tiff)
-(image du 13/07/2026, CC BY 4.0, non utilisée par les modèles).
+## Références
+
+- Ultralytics, entraînement et test des modèles : https://docs.ultralytics.com/modes/train/ , https://docs.ultralytics.com/guides/model-testing/
+- Pyro-SDIS (fumée, caméras SDIS) : https://huggingface.co/datasets/pyronear/pyro-sdis ; Pyronear 2025 : https://arxiv.org/abs/2402.05349
+- D-Fire (feu et fumée) : https://github.com/gaia-solutions-on-demand/DFireDataset
+- Sylva (LiDAR) : https://uq-eorc.github.io/Sylva/
+- Article de référence de la consigne : https://www.sciencedirect.com/science/article/pii/S1574013726001929
+- HPWREN FIgLib : https://www.hpwren.ucsd.edu/FIgLib/ (Dewangan et al., 2022, *Remote Sensing* 14(4), 1007)
+- SAM 3 / 3.1 : https://github.com/facebookresearch/sam3
+- EFFIS : https://forest-fire.emergency.copernicus.eu/ ; NASA GIBS : https://www.earthdata.nasa.gov/data/tools/gibs
+- FLAME 2 : Hopkins B. et al. (2022), *IEEE Access*, doi:10.1109/ACCESS.2022.3222805 ; données doi:10.21227/krde-h753
+- FLAME 3 (thermique radiométrique) : https://arxiv.org/abs/2412.02831
+- Töreyin B. U., Dedeoğlu Y., Güdükbay U., Çetin A. E. (2006), *Computer vision based method for real-time fire and flame
+  detection*, Pattern Recognition Letters 27(1) ; VisiFire : http://signal.ee.bilkent.edu.tr/VisiFire/
+- Météosat MTG-FCI, EUMETView : https://view.eumetsat.int/ ; https://www.eumetsat.int/meteosat-third-generation-imaging-services
+- Van Wagner C.E., Pickett T.L. (1985), *Equations and FORTRAN program for the Canadian Forest Fire Weather Index System*
+- Forestry Canada (1992), *Development and structure of the Canadian Forest Fire Behavior Prediction System*

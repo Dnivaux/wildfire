@@ -5,6 +5,9 @@ use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
 
+/// Serveur local par défaut (python/server/firewatch_server.py --port 8765).
+pub const DEFAULT_URL: &str = "http://127.0.0.1:8765";
+
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Settings {
     pub server_url: String,
@@ -14,7 +17,9 @@ pub struct Settings {
 
 impl Settings {
     pub fn load(dir: &Path) -> Settings {
-        std::fs::read(dir.join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        let mut s: Settings = std::fs::read(dir.join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        if s.server_url.trim().is_empty() { s.server_url = DEFAULT_URL.into(); }
+        s
     }
     /// Écrit settings.json ; sous Unix le fichier n'est lisible que par l'utilisateur (il contient le jeton).
     pub fn save(&self, dir: &Path) -> Result<()> {

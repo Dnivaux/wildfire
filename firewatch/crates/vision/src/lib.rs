@@ -62,6 +62,8 @@ impl Detector {
         let input = meta("imgsz").and_then(|s| parse_imgsz(&s)).unwrap_or((640, 640));
         let names = names_override.or_else(|| meta("names").map(|s| parse_names(&s))).filter(|n| !n.is_empty())
             .unwrap_or_else(|| vec!["fire".into(), "smoke".into()]);
+        // modèles Pyronear : une seule classe « item », qui est la fumée
+        let names = if names == ["item"] { vec!["smoke".to_string()] } else { names };
         let model = tract_onnx::onnx().model_for_proto_model(&proto)?
             .with_input_fact(0, f32::fact([1, 3, input.0, input.1]).into())?
             .into_optimized()?.into_runnable()?;
