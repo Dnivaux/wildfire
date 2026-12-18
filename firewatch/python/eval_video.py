@@ -86,6 +86,7 @@ def main():
     ap.add_argument("--n", type=int, default=3)
     ap.add_argument("--no-sam", action="store_true")
     ap.add_argument("--prompt", default="smoke")
+    ap.add_argument("--out", default=str(ROOT / "results/eval_video"), help="préfixe des sorties (.json, .csv, .png)")
     a = ap.parse_args()
 
     man = json.loads((Path(a.data) / "manifest.json").read_text())
@@ -122,16 +123,16 @@ def main():
     dets = ["yolo"] + (["sam3.1"] if sam else [])
     out = {"dataset": man["dataset"], "class": a.cls, "prompt": a.prompt, "threshold": a.thr, "rule": f"{a.k} sur {a.n} images",
            "yolo_model": yolo.name, "summary": {d: summarize(rows, d) for d in dets}, "sequences": rows, "curves": curves}
-    res_dir = ROOT / "results"
-    res_dir.mkdir(exist_ok=True)
-    (res_dir / "eval_video.json").write_text(json.dumps(out, indent=1))
-    with open(res_dir / "eval_video.csv", "w") as f:
+    prefix = Path(a.out)
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    Path(f"{prefix}.json").write_text(json.dumps(out, indent=1))
+    with open(f"{prefix}.csv", "w") as f:
         f.write("sequence,detector,false_alarm,pre_frame_fpr,post_frame_recall,delay_min\n")
         for r in rows:
             for dname in dets:
                 m = r[dname]
                 f.write(f"{r['sequence']},{dname},{m['false_alarm']},{m['pre_frame_fpr']:.3f},{m['post_frame_recall']:.3f},{'' if m['delay_min'] is None else m['delay_min']}\n")
-    plot(curves, out, res_dir / "eval_video.png")
+    plot(curves, out, Path(f"{prefix}.png"))
     print(json.dumps(out["summary"], indent=1))
 
 

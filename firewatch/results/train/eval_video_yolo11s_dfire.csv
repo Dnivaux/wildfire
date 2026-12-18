@@ -1,0 +1,7 @@
+sequence,detector,false_alarm,pre_frame_fpr,post_frame_recall,delay_min
+20160604_FIRE_rm-n-mobo-c,yolo,False,0.000,0.585,3
+20170520_FIRE_lp-s-iqeye,yolo,False,0.000,0.854,5
+20180504_FIRE_smer-tcs8-mobo-c,yolo,False,0.000,0.707,13
+20190610_FIRE_bh-w-mobo-c,yolo,False,0.000,0.780,11
+20190716_FIRE_bl-s-mobo-c,yolo,False,0.000,0.774,6
+20200806_SpringsFire_lp-w-mobo-c,yolo,False,0.000,0.282,6

@@ -1,0 +1,47 @@
+{
+ "name": "yolo11s_dfire",
+ "base_model": "yolo11s.pt",
+ "trained_at": "2026-12-18 10:24",
+ "imgsz": 640,
+ "classes": [
+  "smoke",
+  "fire"
+ ],
+ "dataset": {
+  "source": "datasets/dfire_yolo/data.yaml",
+  "train_images": 15499,
+  "val_images": 1722
+ },
+ "training": {
+  "device": "NVIDIA GeForce RTX 5090",
+  "epochs_max": 50,
+  "epochs_done": 48,
+  "best_epoch": 38,
+  "batch": 32,
+  "patience": 10,
+  "minutes": 25.0,
+  "seconds_per_epoch": 31.2,
+  "run_dir": "/home/dnivaux/Projects/EFREI/wildfire/firewatch/runs/yolo11s_dfire"
+ },
+ "metrics_val": {
+  "precision": 0.7869,
+  "recall": 0.7426,
+  "map50": 0.7974,
+  "map50_95": 0.471,
+  "map50_per_class": {
+   "smoke": 0.8371,
+   "fire": 0.7578
+  }
+ },
+ "metrics_test": {
+  "precision": 0.7821,
+  "recall": 0.7186,
+  "map50": 0.7776,
+  "map50_95": 0.4489,
+  "map50_per_class": {
+   "smoke": 0.8365,
+   "fire": 0.7186
+  }
+ },
+ "warning": null
+}

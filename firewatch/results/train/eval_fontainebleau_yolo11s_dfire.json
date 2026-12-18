@@ -1,0 +1,57 @@
+{
+ "dataset": "Pyronear Pyro25, vigie de la Croix d'Augas (forêt de Fontainebleau)",
+ "images": 103,
+ "with_smoke": 84,
+ "yolo_model": "yolo11s_dfire.onnx",
+ "conf": 0.25,
+ "yolo_ms_per_image_cpu": 34.43592728920353,
+ "detectors": {
+  "yolo": {
+   "tp": 20,
+   "fn": 64,
+   "fp": 5,
+   "tn": 14,
+   "located": 19,
+   "recall": 0.23809523809523808,
+   "localized_recall": 0.2261904761904762,
+   "false_positive_rate": 0.2631578947368421
+  }
+ },
+ "yolo_thresholds": [
+  {
+   "conf": 0.25,
+   "tp": 20,
+   "fp": 5,
+   "precision": 0.8,
+   "recall": 0.2381
+  },
+  {
+   "conf": 0.35,
+   "tp": 16,
+   "fp": 4,
+   "precision": 0.8,
+   "recall": 0.1905
+  },
+  {
+   "conf": 0.45,
+   "tp": 12,
+   "fp": 2,
+   "precision": 0.8571,
+   "recall": 0.1429
+  },
+  {
+   "conf": 0.55,
+   "tp": 8,
+   "fp": 1,
+   "precision": 0.8889,
+   "recall": 0.0952
+  },
+  {
+   "conf": 0.65,
+   "tp": 4,
+   "fp": 0,
+   "precision": 1.0,
+   "recall": 0.0476
+  }
+ ]
+}

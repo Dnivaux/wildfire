@@ -54,6 +54,7 @@ def main():
     ap.add_argument("--conf", type=float, default=0.25)
     ap.add_argument("--sam", action="store_true")
     ap.add_argument("--veg", action="store_true", help="part de végétation ADE20K par image")
+    ap.add_argument("--out", default=str(ROOT / "results/eval_fontainebleau.json"), help="fichier JSON de sortie")
     a = ap.parse_args()
     frames = sorted(Path(a.data).glob("azimut_*/frames/*.jpg"))
     gt = {}
@@ -70,13 +71,15 @@ def main():
         veg = VegetationSeg()
 
     stats = {k: {"tp": 0, "fn": 0, "fp": 0, "tn": 0, "located": 0} for k in ["yolo"] + (["sam3.1", "sam3.1_tiles3"] if sam else [])}
-    vegs, t_yolo = [], 0.0
+    vegs, t_yolo, scores = [], 0.0, []
     for f in frames:
         img = Image.open(f).convert("RGB")
         g = gt[f]
         t0 = time.time()
-        res = {"yolo": yolo_boxes(y, img, a.conf)}
+        low = yolo_boxes(y, img, min(0.05, a.conf))
         t_yolo += time.time() - t0
+        res = {"yolo": [d for d in low if d[2] >= a.conf]}
+        scores.append((max([d[2] for d in low] or [0.0]), bool(g)))
         if sam:
             full = sam.segment_image(img, "smoke")
             def centers(objs, x0=0, w=img.width):
@@ -107,10 +110,16 @@ def main():
     for k, s in stats.items():
         pos, neg = s["tp"] + s["fn"], s["fp"] + s["tn"]
         out["detectors"][k] = {**s, "recall": s["tp"] / max(1, pos), "localized_recall": s["located"] / max(1, pos), "false_positive_rate": s["fp"] / max(1, neg)}
+    # précision et rappel PAR IMAGE selon le seuil (une image est positive si une boîte dépasse le seuil)
+    sc, ps = np.array([v for v, _ in scores]), np.array([q for _, q in scores])
+    out["yolo_thresholds"] = []
+    for t in (0.25, 0.35, 0.45, 0.55, 0.65):
+        tp, fp = int(((sc >= t) & ps).sum()), int(((sc >= t) & ~ps).sum())
+        out["yolo_thresholds"].append({"conf": t, "tp": tp, "fp": fp, "precision": round(tp / max(1, tp + fp), 4), "recall": round(tp / max(1, ps.sum()), 4)})
     if vegs:
         out["vegetation_fraction"] = {"mean": float(np.mean(vegs)), "min": float(np.min(vegs)), "max": float(np.max(vegs))}
-    (ROOT / "results").mkdir(exist_ok=True)
-    (ROOT / "results/eval_fontainebleau.json").write_text(json.dumps(out, indent=1, ensure_ascii=False))
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(a.out).write_text(json.dumps(out, indent=1, ensure_ascii=False))
     print(json.dumps(out, indent=1, ensure_ascii=False))
 
 

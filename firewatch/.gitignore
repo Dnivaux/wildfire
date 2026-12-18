@@ -14,3 +14,7 @@ data/test
 data/lidar
 results/**/chm.tif
 __pycache__
+# jeux d'entraînement et sorties Ultralytics (python/prepare_datasets.py, python/train_yolo11.py)
+datasets
+runs
+/yolo11s.pt

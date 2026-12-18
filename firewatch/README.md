@@ -173,6 +173,143 @@ voisines non indépendantes, acquisition hivernale sans feuilles, lutte non pris
 
 ![LiDAR](results/lidar_0668_6810/figure.png)
 
+## Entraînements
+
+Machine : RTX 5090 (32 Go), 24 cœurs, 62 Go de RAM, environnement `.venv-sam3` (PyTorch 2.11, Ultralytics 8.4).
+Les détecteurs utilisés jusqu'ici (YOLO Pyronear, YOLO de démonstration, SAM 3.1, ADE20K) sont **pré-entraînés** ; les
+modèles ci-dessous sont entraînés dans ce dépôt.
+
+| Modèle | Données | Réglages | Durée | État |
+|---|---|---|---|---|
+| Propagation : gradient boosting (`spread_baseline.py`) | 160 000 cellules simulées (8 réalisations × 8 instants, `fw-cli examples`) | 3 horizons × 2 variantes × 4 plis groupés = 24 ajustements | **2,4 s** d'export + **10 s** d'apprentissage et validation (CPU) | terminé |
+| YOLO11s feu et fumée | D-Fire : 15 499 entraînement, 1 722 validation, 4 306 test | 640 px, lots de 32, 50 époques max, arrêt après 10 sans progrès, cache RAM | **25 min** (48 époques × 31 s) | terminé, arrêt anticipé (meilleure époque : 38) |
+| YOLO11s fumée de vigie | Pyro-SDIS **sans la Croix d'Augas** : 10 276 entraînement, 1 009 validation | 1024 px (comme Pyronear), lots de 16, mêmes règles | **35 min** (42 époques × 50 s, interrompu à la 37e puis repris) | terminé, arrêt anticipé (meilleure époque : 32) |
+| YOLO11n (notebook du cours) | Roboflow `fire-0fmjn` v1 : 2 images | 20 époques | 18 s | sans valeur : toutes les métriques à 0 |
+
+### YOLO11s sur D-Fire
+
+| Époque | Temps écoulé | mAP50 | mAP50-95 |
+|---|---|---|---|
+| 1 | 48 s | 0,381 | 0,184 |
+| 10 | 5,3 min | 0,667 | 0,366 |
+| 20 | 10,4 min | 0,759 | 0,434 |
+| 30 | 15,5 min | 0,794 | 0,463 |
+| **38 (meilleure)** | 19,5 min | **0,797** | **0,471** |
+| 47 | 24,0 min | 0,787 | 0,465 |
+
+Courbe d'apprentissage en validation : le modèle plafonne dès la 30e époque, l'arrêt anticipé coupe à la 48e et garde
+la 38e. Meilleur modèle, sur la validation et sur le **test** réservé (4 306 images jamais vues) :
+
+| Jeu | Précision | Rappel | mAP50 | mAP50-95 | mAP50 fumée | mAP50 feu |
+|---|---|---|---|---|---|---|
+| Validation (1 722) | 0,787 | 0,743 | 0,797 | 0,471 | 0,837 | 0,758 |
+| **Test (4 306)** | **0,782** | **0,719** | **0,778** | **0,449** | **0,837** | **0,719** |
+
+L'écart entre validation et test est faible (mAP50 -0,02) : pas de surapprentissage notable. Fiche : `models/yolo11s_dfire.json`.
+
+### YOLO11s sur Pyro-SDIS
+
+| Époque | mAP50 | mAP50-95 |
+|---|---|---|
+| 1 | 0,436 | 0,208 |
+| 10 | 0,683 | 0,370 |
+| 20 | 0,744 | 0,441 |
+| **32 (meilleure)** | **0,772** | **0,473** |
+| 42 (arrêt) | 0,770 | 0,468 |
+
+Meilleur modèle en validation (1 009 images, 1024 px) : précision 0,778, rappel 0,708, mAP50 0,771, mAP50-95 0,472.
+Pyro-SDIS n'a pas de jeu de test séparé : le test est la caméra de la Croix d'Augas, retirée de l'entraînement (ci-dessous).
+L'entraînement, coupé à la 37e époque, a été repris depuis `last.pt` (`--resume`) sans perte. Fiche : `models/yolo11s_pyrosdis.json`.
+
+### Les modèles entraînés sur les jeux de test du projet
+
+Évaluation par les mêmes scripts que plus haut, YOLO en ONNX sur CPU, classe fumée, seuil 0,35, alerte 2 images sur 3
+(FIgLib) ; seuil 0,25 par image (Croix d'Augas).
+
+| Détecteur | FIgLib : séquences détectées | FIgLib : fausses alarmes | FIgLib : délai médian | FIgLib : rappel par image | Croix d'Augas : fumée détectée (84) | Croix d'Augas : fausses détections (19) |
+|---|---|---|---|---|---|---|
+| **YOLO11s Pyro-SDIS (entraîné ici, Croix d'Augas exclue)** | **6 / 6** | **0 / 6** | **3 min** | 0,68 | **67 (80 %)**, dont 64 bien localisées | 5 (26 %) |
+| **YOLO11s D-Fire (entraîné ici)** | **6 / 6** | **0 / 6** | **6 min** | 0,66 | 20 (24 %) | 5 (26 %) |
+| YOLO11s Pyronear (pré-entraîné) | 6 / 6 | 1 / 6 | 3 min | 0,70 | 82 (98 %), probablement optimiste | 5 (26 %) |
+| SAM 3.1 `smoke` (sans entraînement) | 6 / 6 | 0 / 6 | 8,5 min | 0,80 | 15 (18 %) | 0 |
+| YOLOv8n de démonstration | 2 / 6 | 1 / 6 | 12 min | 0,23 | | |
+
+Le modèle D-Fire, appris sur des images prises au sol et de près, transpose bien aux caméras HPWREN (aucune fausse alarme,
+2,5 min plus tôt que SAM 3.1) mais rate les panaches minuscules au ras de l'horizon de la Croix d'Augas : à 640 px, un
+panache de quelques pixels disparaît. C'est ce que vise le second entraînement (Pyro-SDIS, vues de vigie, 1024 px).
+
+Le modèle Pyro-SDIS, entraîné **sans aucune image de la Croix d'Augas**, y détecte 80 % des images avec fumée (contre 24 %
+pour D-Fire et 18 % pour SAM 3.1), pour le même nombre de fausses détections. Sur FIgLib, il alerte aussi vite que le
+YOLO11s de Pyronear (3 min) sans sa fausse alarme. Le YOLO de Pyronear reste devant à la Croix d'Augas (98 %), mais il a
+probablement vu ces images : notre 80 % est mesuré sur une caméra inconnue du modèle, c'est le chiffre honnête.
+Résultats : `results/train/`. Inférence CPU : 86 ms par image à 640 px (D-Fire), 80 à 98 ms à 1024 px (Pyro-SDIS).
+
+### Précision : par boîte ou par image
+
+Les précisions d'Ultralytics (0,78 sur D-Fire, 0,78 sur Pyro-SDIS) se comptent **par boîte** : une boîte prédite n'est
+juste que si elle recouvre une boîte annotée à 50 % (IoU 0,5). Sur un panache aux bords flous, une alerte correcte mais
+mal cadrée compte comme une erreur. Pour une alerte, la question est « y a-t-il de la fumée dans cette image ? » : on mesure
+donc aussi la précision **par image** (`python/eval_thresholds.py` sur les jeux d'entraînement, `python/eval_images.py`
+sur la Croix d'Augas).
+
+| Jeu | Modèle | Précision par boîte (seuil F1) | Précision par image | Rappel par image | Seuil |
+|---|---|---|---|---|---|
+| D-Fire test (4 306 images, 2 005 sans feu ni fumée) | YOLO11s D-Fire | 0,78 | **0,977** | 0,976 | 0,20 |
+| Pyro-SDIS validation (1 009, dont 133 sans fumée) | YOLO11s Pyro-SDIS | 0,78 | **0,962** | 0,946 | 0,10 |
+| Croix d'Augas (103, dont 19 sans fumée), caméra jamais vue | YOLO11s Pyro-SDIS | | **0,931** | 0,798 | 0,25 |
+| Croix d'Augas | YOLO11s Pyro-SDIS | | **0,951** | 0,690 | 0,35 |
+| FIgLib (6 séquences, 1 alerte = 2 images sur 3) | YOLO11s Pyro-SDIS | | **6 alertes justes sur 6**, 0 fausse | 6 / 6 | 0,35 |
+
+Par image, l'objectif de 90 % de précision est atteint sur tous les jeux avec le modèle adapté ; le modèle D-Fire, lui, reste
+entre 0,80 et 0,89 à la Croix d'Augas (tableau ci-dessous). Par boîte, il faut monter le seuil à 0,54 (fumée D-Fire,
+rappel 0,68) ou 0,59 (Pyro-SDIS, rappel 0,48) : `results/train/thresholds_*.json`.
+
+Précision et rappel par image à la Croix d'Augas selon le seuil (84 images avec fumée, 19 sans) :
+
+| Seuil | 0,25 | 0,35 | 0,45 | 0,55 | 0,65 |
+|---|---|---|---|---|---|
+| YOLO11s Pyro-SDIS : précision / rappel | 0,93 / 0,80 | 0,95 / 0,69 | 0,96 / 0,54 | 0,97 / 0,40 | 1,00 / 0,20 |
+| YOLO11s D-Fire : précision / rappel | 0,80 / 0,24 | 0,80 / 0,19 | 0,86 / 0,14 | 0,89 / 0,10 | 1,00 / 0,05 |
+
+Limites : ces précisions dépendent de la part d'images avec fumée (82 % à la Croix d'Augas, bien plus qu'en surveillance
+réelle, où presque toutes les images sont vides) ; seules 19 images sans fumée et 6 séquences vidéo les mesurent. Trois des
+cinq « fausses » détections de la Croix d'Augas sont aussi signalées par le YOLO de Pyronear, entraîné séparément, et
+deux montrent un petit panache blanc à l'horizon (azimut 161, images 13 et 22) : probablement de la fumée non annotée, ce qui
+sous-estimerait la précision.
+
+### Fuite de données évitée (Pyro-SDIS)
+
+Pyro-SDIS contient la caméra de la **Croix d'Augas** (27 vues, 1 093 images), celle du jeu de test de Fontainebleau. Ces
+images sont retirées de l'entraînement et de la validation (`python/prepare_datasets.py`) : le modèle est testé sur une
+caméra qu'il n'a jamais vue. Le YOLO11s officiel de Pyronear, lui, a probablement vu ces images (voir plus haut).
+
+### Propagation
+
+Le modèle appris (résultats dans « Propagation (Fontainebleau) ») s'entraîne en quelques secondes : 160 000 exemples et
+14 prédicteurs suffisent à un gradient boosting sur CPU. Le coût est dans la simulation qui produit les étiquettes, pas dans
+l'apprentissage. Rapport : `results/spread_baseline.json`.
+
+### Reproduire
+
+```bash
+hf download pyronear/pyro-sdis --repo-type dataset --local-dir datasets/raw/pyro-sdis      # 1,3 Go
+hf download Stevebirth/fire-ulm-dfire --repo-type dataset --local-dir datasets/raw/dfire   # 3,1 Go (copie vérifiée SHA-256)
+python python/prepare_datasets.py pyro-sdis
+python python/prepare_datasets.py dfire
+python python/train_yolo11.py --data datasets/dfire_yolo/data.yaml --model yolo11s.pt --imgsz 640 --batch 32 --cache ram --name yolo11s_dfire
+python python/train_yolo11.py --data datasets/pyro_sdis/data.yaml --model yolo11s.pt --imgsz 1024 --batch 16 --cache ram --name yolo11s_pyrosdis
+python python/eval_thresholds.py runs/yolo11s_dfire/weights/best.pt datasets/dfire_yolo/data_portable.yaml --split test --imgsz 640
+python python/eval_thresholds.py runs/yolo11s_pyrosdis/weights/best.pt datasets/pyro_sdis/data_portable.yaml --split val --imgsz 1024
+python python/eval_images.py --model models/yolo11s_pyrosdis.onnx --out results/train/eval_fontainebleau_yolo11s_pyrosdis.json
+python python/eval_video.py --no-sam --model models/yolo11s_pyrosdis.onnx --out results/train/eval_video_yolo11s_pyrosdis
+target/release/fw-cli examples ~/.cache/fr.efrei.firewatch/data datasets/examples.csv
+python python/spread_baseline.py datasets/examples.csv --out results/spread_baseline.json
+```
+
+Chaque entraînement YOLO écrit `models/<nom>.onnx` et une fiche `models/<nom>.json` : jeu, durée, époques, métriques en
+validation et en test. Un entraînement interrompu se reprend avec `--resume` (mêmes réglages, lus dans `runs/<nom>/args.yaml`) ;
+`--export-only` refait validation, test et export ONNX sans réentraîner.
+
 ## Installation et lancement
 
 ```bash

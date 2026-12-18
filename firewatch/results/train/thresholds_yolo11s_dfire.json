@@ -1,0 +1,112 @@
+{
+ "weights": "runs/yolo11s_dfire/weights/best.pt",
+ "split": "test",
+ "box": {
+  "smoke": {
+   "0.8": {
+    "conf": 0.297,
+    "precision": 0.8003,
+    "recall": 0.8144
+   },
+   "0.85": {
+    "conf": 0.392,
+    "precision": 0.8502,
+    "recall": 0.7785
+   },
+   "0.9": {
+    "conf": 0.541,
+    "precision": 0.9001,
+    "recall": 0.675
+   },
+   "0.95": {
+    "conf": 0.763,
+    "precision": 0.9503,
+    "recall": 0.4299
+   }
+  },
+  "fire": {
+   "0.8": {
+    "conf": 0.454,
+    "precision": 0.8005,
+    "recall": 0.5763
+   },
+   "0.85": {
+    "conf": 0.534,
+    "precision": 0.8501,
+    "recall": 0.511
+   },
+   "0.9": {
+    "conf": 0.615,
+    "precision": 0.9002,
+    "recall": 0.4234
+   },
+   "0.95": {
+    "conf": 0.697,
+    "precision": 0.9502,
+    "recall": 0.2986
+   }
+  }
+ },
+ "image": {
+  "smoke": {
+   "positives": 2081,
+   "negatives": 2225,
+   "best_f1": {
+    "conf": 0.2,
+    "precision": 0.9557,
+    "recall": 0.964,
+    "f1": 0.9598
+   },
+   "precision_90": {
+    "conf": 0.05,
+    "precision": 0.9073,
+    "recall": 0.9875
+   },
+   "precision_95": {
+    "conf": 0.17,
+    "precision": 0.9505,
+    "recall": 0.9688
+   }
+  },
+  "fire": {
+   "positives": 1115,
+   "negatives": 3191,
+   "best_f1": {
+    "conf": 0.17,
+    "precision": 0.9507,
+    "recall": 0.9677,
+    "f1": 0.9591
+   },
+   "precision_90": {
+    "conf": 0.07,
+    "precision": 0.9022,
+    "recall": 0.9767
+   },
+   "precision_95": {
+    "conf": 0.17,
+    "precision": 0.9507,
+    "recall": 0.9677
+   }
+  },
+  "feu ou fumée": {
+   "positives": 2301,
+   "negatives": 2005,
+   "best_f1": {
+    "conf": 0.2,
+    "precision": 0.9769,
+    "recall": 0.9757,
+    "f1": 0.9763
+   },
+   "precision_90": {
+    "conf": 0.05,
+    "precision": 0.9348,
+    "recall": 0.9909
+   },
+   "precision_95": {
+    "conf": 0.08,
+    "precision": 0.9515,
+    "recall": 0.9883
+   }
+  }
+ }
+}
